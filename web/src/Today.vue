@@ -3,7 +3,6 @@ import { useDeck } from './deck'
 import { ref, computed, watch } from 'vue'
 import {
   ArrowRight,
-  ArrowUpRight,
   CalendarDays,
   Bookmark,
   BookOpen,
@@ -12,7 +11,6 @@ import {
   CircleHelp,
   Feather,
   Lightbulb,
-  MessageSquareQuote,
   MessagesSquare,
   MessageCircleDashed,
   Moon,
@@ -27,7 +25,6 @@ import {
 } from 'lucide-vue-next'
 import { label, type View, type Item, type Question, type Insight } from './model'
 import { answerText, discard, editAnswer, hasDraft } from './drafts'
-import { insightIcon, accent } from './insights'
 import Landscape from './Landscape.vue'
 import Mailbox from './Mailbox.vue'
 
@@ -38,7 +35,6 @@ const emit = defineEmits<{
   all: []
   memory: []
   letter: [id: string]
-  journeys: []
   sources: []
   analyze: []
   question: [q: Question]
@@ -58,7 +54,6 @@ const titleParts = computed(() => {
   const cut = t.search(/[，。？！、：]/u) + 1
   return cut >= 4 && t.length - cut >= 4 ? [t.slice(0, cut), t.slice(cut)] : [t]
 })
-const others = computed(() => articles.value.filter((i) => i !== hero.value))
 const question = computed(() => props.state.questions.find((i) => day.value?.keys.includes(i.id)))
 const recentTalk = computed(
   () =>
@@ -67,7 +62,7 @@ const recentTalk = computed(
       .sort((a, b) => b.talk.at(-1)!.ts - a.talk.at(-1)!.ts)[0],
 )
 const unread = computed(() => props.state.letters.filter(v => !v.read).slice(0,1))
-const quietSide = computed(() => !question.value && (!props.state.analysisOptions.access.ownMemory || !pending.value.length))
+const quietSide = computed(() => !question.value && !recentTalk.value)
 const pending = computed(() => props.state.memories.filter((i) => !i.feedback.vote))
 const dateText = computed(() => label(props.date || props.state.today, true))
 const weekday = computed(
@@ -166,7 +161,7 @@ const { card, rotate, swipe } = useDeck(
     </div>
     <Mailbox v-if="current && unread.length" home :letters="unread"
       :enabled="state.analysisOptions.letters" @read="emit('letter', $event)" />
-    <div class="today-grid" :class="{ focused: quietSide && articles.length === 1 }">
+    <div class="today-grid" :class="{ focused: quietSide }">
       <div class="left-col">
         <div class="deck" :class="{ stacked: articles.length > 1, deep: articles.length > 2 }" v-fold="date">
           <article
@@ -213,21 +208,21 @@ const { card, rotate, swipe } = useDeck(
               <div class="row kicker">
                 <Sparkles :size="17" /> {{ current ? '今天想聊的' : '那天聊到的' }}
               </div>
-              <h2>{{ analyzing ? '正在整理你的思考' : day ? '给今天留一点空白' : '今天的思考还没开始' }}</h2>
+              <h2>{{ analyzing ? '正在整理最近的对话' : day ? '这次没有新洞察' : '今天还没分析' }}</h2>
               <p>
                 {{
                   day
-                    ? '这次没有发现需要单独提醒你的新变化。'
+                    ? '有新进展再聊。'
                     : !state.analysisOptions.access.history
-                      ? '本人历史取材已关闭，开启后可继续生成洞察。'
+                      ? '开启历史取材后就能生成洞察。'
                       : state.prefs.enabled
-                        ? '每天 ' + state.prefs.time + ' 整理一次。也可以现在看看，最近有什么值得再想一想。'
-                        : '自动分析已暂停，你可以随时手动生成。'
+                        ? '每天 ' + state.prefs.time + ' 自动分析。'
+                        : '已暂停自动分析。'
                 }}
               </p>
               <div class="hero-actions row">
                 <button class="solid" :disabled="analyzing" @click="emit('analyze')">
-                  {{ analyzing ? '正在分析' : '生成今日洞察' }} <ArrowRight :size="16" />
+                  {{ analyzing ? '正在分析' : state.analysisOptions.access.history ? '生成今日洞察' : '设置历史取材' }} <ArrowRight :size="16" />
                 </button>
                 <button v-if="state.days.length" class="text-link" @click="emit('all')">往期洞察</button>
               </div>
@@ -242,31 +237,18 @@ const { card, rotate, swipe } = useDeck(
             </div>
           </article>
         </div>
-        <section class="more" v-if="others.length">
-          <div class="section-title">
-            <h2>更多洞察</h2>
-            <button class="text-link" @click="emit('all')">查看全部 <ArrowRight :size="15" /></button>
-          </div>
-          <div class="cards">
-            <button class="panel mini" v-for="i in others" :key="i.id" @click="emit('open', i)">
-              <div class="row">
-                <span class="sign" :class="accent(i)"><component :is="insightIcon(i)" :size="19" /></span>
-                <span class="sub">{{ i.area }}<span class="sep">·</span>{{ i.kind }}</span>
-                <Bookmark v-if="i.feedback.star" fill="currentColor" class="push" :size="16" />
-                <ArrowUpRight v-else class="push" :size="17" />
-              </div>
-              <h3>{{ i.title }}</h3>
-              <p class="clamp">{{ i.lead }}</p>
-              <div class="card-evidence"><MessageSquareQuote :size="14" />{{ i.refs.length }} 处依据</div>
-            </button>
-          </div>
-        </section>
-        <button v-if="day" class="sources-note" @click="emit('sources')">
-          <NotebookText :size="15" />本次取材于 {{ day.totalThreads }} 个对话中的
-          {{ day.sampleCount }} 条片段<ChevronRight :size="14" />
-        </button>
+        <div v-if="day" class="row wrap deck-links">
+          <button class="sources-note" @click="emit('sources')">
+            <NotebookText :size="15" />{{ day.sampleCount }} 条素材
+          </button>
+          <button v-if="current && state.analysisOptions.access.ownMemory && pending.length" class="sources-note"
+            @click="emit('memory')"><BookMarked :size="15" />{{ pending.length }} 条记忆待确认</button>
+          <button v-if="articles.length > 1" class="sources-note push" @click="emit('all')">
+            全部洞察 <ArrowRight :size="14" />
+          </button>
+        </div>
       </div>
-      <aside v-if="!quietSide || articles.length !== 1 || recentTalk">
+      <aside v-if="!quietSide">
         <article
           class="panel daily"
           v-fold="question?.id"
@@ -274,7 +256,7 @@ const { card, rotate, swipe } = useDeck(
         >
           <header class="row">
             <span class="q-icon"><Feather :size="20" /></span>
-            <h2>{{ question ? (current ? '想听听你的看法' : '那天想问你') : recentTalk ? '接着上次聊' : '后来呢' }}</h2>
+            <h2>{{ question ? (current ? '今天想问你' : '那天想问你') : '接着上次聊' }}</h2>
             <button
               v-if="question"
               class="icon-btn push"
@@ -294,7 +276,7 @@ const { card, rotate, swipe } = useDeck(
               <p v-if="hint" class="muted hint-content">{{ question.hint }}</p>
               <div class="writer ink-field">
                 <textarea
-                  placeholder="你想怎么说都行…"
+                  placeholder="写下你的想法…"
                   aria-label="今日一问的回答"
                   maxlength="4000"
                   v-model="draft"
@@ -346,35 +328,24 @@ const { card, rotate, swipe } = useDeck(
           </template>
           <template v-else-if="recentTalk">
             <h3>{{ 'prompt' in recentTalk ? recentTalk.prompt : recentTalk.title }}</h3>
-            <p class="muted">{{ recentTalk.talk.at(-1)?.reply }}</p>
+            <p class="muted clamp">{{ recentTalk.talk.at(-1)?.reply }}</p>
             <button class="text-link" @click="emit('talk', recentTalk.id)">
               接着聊 <ArrowRight :size="15" />
             </button>
           </template>
-          <template v-else>
-            <p class="muted">想看看以前提过的事情，后来怎么样了吗？</p>
-            <button class="text-link" @click="emit('journeys')">看看后来 <ArrowRight :size="16" /></button>
-          </template>
         </article>
-        <section v-if="state.analysisOptions.access.ownMemory && (!quietSide || articles.length !== 1)" class="panel notes">
-          <div class="row spread">
-            <h2>记忆确认</h2>
-            <button class="text-link" @click="emit('memory')">
-              {{ pending.length ? pending.length + ' 条待确认' : '查看记忆' }} <ChevronRight :size="15" />
-            </button>
-          </div>
-          <button class="memory-teaser" v-for="i in pending.slice(0, 2)" :key="i.id" @click="emit('open', i)">
-            <span class="sign sage"><BookMarked :size="17" /></span><strong>{{ i.title }}</strong
-            ><ChevronRight :size="16" />
-          </button>
-          <p v-if="!pending.length" class="muted">目前没有待确认的记忆。确认过的内容会用于后续分析。</p>
-        </section>
       </aside>
     </div>
   </div>
 </template>
 
 <style scoped>
+.deck-links { padding: 12px 2px 0; gap: 4px 16px; }
+.deck-links .sources-note { min-height: 32px; }
+.deck-links .push { margin-left: auto; }
+@media(max-width: 760px) {
+  .deck-links { order: 1; padding-top: 0; gap: 2px 12px; margin-block: -5px; }
+}
 @media(min-width: 761px) {
   .today-grid.focused { grid-template-columns: 1fr; }
   .focused .hero { min-height: clamp(375px, 49vh, 510px); }

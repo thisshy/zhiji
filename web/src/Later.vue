@@ -3,7 +3,8 @@ import { computed, ref, watch } from 'vue'
 import { ArrowUpRight, ChevronDown, CornerDownRight, Footprints, Search, Sprout } from 'lucide-vue-next'
 import { api, label, moment, type Journey, type Ref as Source, type View } from './model'
 
-const props = defineProps<{ view: View; changes: boolean }>()
+const props = defineProps<{ view: View }>()
+const changes = ref(false)
 const emit = defineEmits<{ jump: [item: Source]; fail: [e: unknown]; inspect: [id: string] }>()
 const rows = ref<Journey[]>([])
 const opened = ref('')
@@ -31,26 +32,28 @@ watch([() => props.view.libraryRev, () => props.view.analysisOptions.access.hist
 const filtered = computed(() => {
   const term = query.value.trim().toLowerCase()
   return rows.value.filter(row =>
-    (!props.changes || row.steps.some(s => s.stage === '转折') || row.revision)
+    (!changes.value || row.steps.some(s => s.stage === '转折') || row.revision)
     && (!term || [row.title, row.revision, row.earlier, ...row.steps.map(s => s.text)]
       .some(x => x?.toLowerCase().includes(term))))
 })
-watch([query, () => props.changes], () => { more.value = 10; opened.value = '' })
+watch([query, changes], () => { more.value = 10; opened.value = '' })
 function day(ts: number) { return moment(ts, true).split(' ')[0] }
 </script>
 
 <template>
   <div class="paths">
     <div class="row spread wrap heading">
-      <p class="muted">{{ changes ? '那些改变主意的时刻，和知己后来改过的判断。' : '沿着原话，看看一件事后来怎么走。' }}</p>
+      <button class="chip" :class="{ picked: changes }" :aria-pressed="changes" @click="changes = !changes">
+        <Sprout :size="15" />我的变化
+      </button>
       <label class="search"><Search /><input type="search" v-model="query" placeholder="找一件事" aria-label="搜索后来的进展" /></label>
     </div>
-    <p class="panel empty" v-if="loading" aria-live="polite">正在对照前后的原话…</p>
+    <p class="panel empty" v-if="loading" aria-live="polite">正在整理进展…</p>
     <div v-else-if="failed" class="panel empty"><button class="text-link" @click="tries++">重新读取</button></div>
     <div v-else-if="!filtered.length" class="panel empty">
       <Sprout :size="25" />
-      <p>{{ query ? '没找到相关的事，换个词试试。' : changes ? '等你改了主意，再来这里看看当初的想法。' :
-        view.analysisOptions.access.history ? '有了前后两次进展，就能在这里回看。没有下文时，知己不会催你。' : '本人历史取材已关闭。这里仍会保留已有的进展。' }}</p>
+      <p>{{ query ? '没找到相关的事，换个词试试。' : changes ? '还没找到前后想法有变化的事。' :
+        view.analysisOptions.access.history ? '同一件事有了新进展，就会出现在这里。' : '已关闭历史取材。' }}</p>
     </div>
     <div class="entries">
       <article class="panel path-card" v-for="(row,i) in filtered.slice(0,more)" :key="row.id">
@@ -96,7 +99,7 @@ function day(ts: number) { return moment(ts, true).split(' ')[0] }
 .paths { max-width: 940px; margin-inline: auto; }
 .heading { margin: 0 0 18px; }
 .heading .search { width: min(100%, 237px); }
-.heading p { font-size: 14px; }
+.heading .chip { white-space: nowrap; }
 .path-card { overflow: hidden; }
 .path-head { display: block; padding: 22px 26px; width: 100%; text-align: left; }
 .path-head h2 { margin-top: 13px; font: 600 22px/1.5 var(--title); }
@@ -123,7 +126,7 @@ li:not(:last-child) button { padding-bottom: 21px; }
 .revision p { margin-top: 6px; line-height: 1.8; }
 .next { margin: 18px auto; }
 @media(max-width:680px){
- .heading .search { width: 100%; }
+ .heading .search { min-width: 0; flex: 1; }
  .path-head { padding: 17px; }
  .path-head .sub { font-size: 11px; }
  .path-head h2 { font-size: 19px; }

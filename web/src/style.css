@@ -157,7 +157,6 @@
 }
 button.setting:hover,
 .source:hover,
-.memory-teaser:hover,
 .entry-row:hover h3,
 .library-row button:hover strong {
   color: var(--teal);

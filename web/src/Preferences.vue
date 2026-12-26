@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch, nextTick } from 'vue'
-import { Check, RefreshCw, Clock3, SlidersHorizontal, Monitor, Brain, Sparkles } from 'lucide-vue-next'
+import { Check, RefreshCw, Clock3, SlidersHorizontal, Monitor, Brain, Sparkles, ChevronDown, ChevronRight, ShieldCheck, ListChecks } from 'lucide-vue-next'
 import { moment, type View, type Catalog, type AnalysisOptions, type Prefs } from './model'
 import { description, mismatch } from './models'
 import AccessSettings from './AccessSettings.vue'
 import ModelPicker from './ModelPicker.vue'
+import Dialog from './Dialog.vue'
+import Rules from './Rules.vue'
 
 const props = defineProps<{
   state: View
@@ -17,18 +19,26 @@ const props = defineProps<{
 const emit = defineEmits<{
   save: [settings: Prefs & { analysisOptions: AnalysisOptions; desktop?: View['desktop'] }]
   refresh: []
+  rulesSaved: []
+  fail: [error: unknown]
 }>()
 const general = ref({ ...props.state.prefs })
 const pc = ref({ ...props.state.desktop })
 const options = ref<AnalysisOptions>(JSON.parse(JSON.stringify(props.state.analysisOptions)))
-const tab = ref(props.initial || '常规')
+const headings = ['常规', '内容偏好', '高级设置']
+const section = ref(['分析模型', '记忆与权限'].includes(props.initial) ? props.initial : '')
+const tab = ref(section.value ? '高级设置' : props.initial || '常规')
+const editingRules = ref(false)
+function toggle(name: string) {
+  section.value = section.value === name ? '' : name
+  if (section.value === '分析模型' && !props.catalog && !props.loading) emit('refresh')
+}
 const panel = ref<HTMLElement>()
 watch(tab, async () => {
   await nextTick()
   const body = panel.value?.closest('.dialog-body')
   if (body) body.scrollTop = 0
 })
-const headings = ['常规', '分析模型', '内容偏好', '记忆与权限']
 const invalid = computed(
   () =>
     mismatch(options.value.daily, props.catalog) ||
@@ -36,7 +46,8 @@ const invalid = computed(
 )
 function save() {
   if (invalid.value) {
-    tab.value = '分析模型'
+    tab.value = '高级设置'
+    section.value = '分析模型'
     return
   }
   if (!general.value.name.trim() || !general.value.time) {
@@ -83,11 +94,11 @@ function save() {
         /></label>
         <label class="setting split"
           ><span
-            ><strong>关闭窗口后继续在后台运行</strong
+            ><strong>关闭窗口后留在后台</strong
             ><small>{{
               pc.background
                 ? '手机仍可访问，定时分析照常运行。'
-                : '关闭窗口后，等待当前任务完成再退出。手机将无法访问这台电脑。'
+                : '任务完成后退出，手机也将断开。'
             }}</small></span
           ><input type="checkbox" class="switch" v-model="pc.background"
         /></label>
@@ -104,7 +115,7 @@ function save() {
         <label class="setting split"
           ><span
             ><strong>自动生成月度和年度回顾</strong
-            ><small>新月份或新年开始后补做上一期，额外使用 Codex 额度。</small></span
+            ><small>月初和年初生成，额外使用 Codex 额度。</small></span
           ><input type="checkbox" class="switch" v-model="options.autoReport"
         /></label>
       </template>
@@ -113,45 +124,62 @@ function save() {
         }}{{ state.mobile ? '开机和后台选项请在电脑上修改。' : '' }}
       </p>
     </template>
-    <template v-else-if="tab === '分析模型'">
-      <div class="row spread">
-        <h3 class="row"><Brain :size="17" />每日洞察</h3>
-        <button class="text-link" :disabled="loading" @click="emit('refresh')">
-          <RefreshCw :class="{ spin: loading }" :size="14" />{{ loading ? '正在读取' : '刷新模型' }}
-        </button>
-      </div>
-      <ModelPicker v-model="options.daily" label="每日洞察" :catalog="catalog" :loading="loading" />
-      <p class="caption" v-if="issue" role="alert">{{ issue }} 已保存的选择会保留。</p>
-      <p v-else-if="catalog" class="caption">当前组合　{{ description(options.daily, catalog) }}</p>
-      <label class="setting split"
-        ><span><strong>月度和年度回顾</strong><small>使用与每日洞察相同的模型和强度</small></span>
-        <input
-          v-model="options.same"
-          type="checkbox"
-          class="switch"
-          aria-label="回顾沿用每日洞察的模型和强度"
-        />
-      </label>
-      <ModelPicker
-        v-if="!options.same"
-        v-model="options.report"
-        label="月度和年度回顾"
-        :catalog="catalog"
-        :loading="loading"
-      />
-      <div class="privacy">
-        <div v-if="state.lastModel.model">
-          上次{{
-            state.lastModel.period === 'talk' ? '讨论' : state.lastModel.period ? '回顾' : '分析'
-          }}实际使用
-          {{ description({ model: state.lastModel.model, effort: state.lastModel.effort || '' }, catalog) }} ·
-          {{ moment(state.lastModel.at) }}
+    <template v-else-if="tab === '高级设置'">
+      <button class="setting advanced" :aria-expanded="section === '分析模型'" @click="toggle('分析模型')">
+        <Brain /><span>分析模型<small>{{ description(options.daily, catalog) }}</small></span><ChevronDown />
+      </button>
+      <div v-if="section === '分析模型'" class="drawer">
+        <div class="row spread">
+          <h3 class="row"><Brain :size="17" />每日洞察</h3>
+          <button class="text-link" :disabled="loading" @click="emit('refresh')">
+            <RefreshCw :class="{ spin: loading }" :size="14" />{{ loading ? '正在读取' : '刷新模型' }}
+          </button>
         </div>
-        模型来自{{ state.deviceName }}上已登录的
-        Codex。提高强度通常会增加等待时间和额度消耗。手动生成时可以临时更换。这里的选择不会改动 Codex 本身。
+        <ModelPicker v-model="options.daily" label="每日洞察" :catalog="catalog" :loading="loading" />
+        <p class="caption" v-if="issue" role="alert">{{ issue }} 已保存的选择会保留。</p>
+        <p v-else-if="catalog" class="caption">当前组合　{{ description(options.daily, catalog) }}</p>
+        <label class="setting split"
+          ><span><strong>月度和年度回顾</strong><small>使用与每日洞察相同的模型和强度</small></span>
+          <input
+            v-model="options.same"
+            type="checkbox"
+            class="switch"
+            aria-label="回顾沿用每日洞察的模型和强度"
+          />
+        </label>
+        <ModelPicker
+          v-if="!options.same"
+          v-model="options.report"
+          label="月度和年度回顾"
+          :catalog="catalog"
+          :loading="loading"
+        />
+        <div class="privacy">
+          <div v-if="state.lastModel.model">
+            上次{{
+              state.lastModel.period === 'talk' ? '讨论' : state.lastModel.period ? '回顾' : '分析'
+            }}实际使用
+            {{ description({ model: state.lastModel.model, effort: state.lastModel.effort || '' }, catalog) }} ·
+            {{ moment(state.lastModel.at) }}
+          </div>
+          模型来自{{ state.deviceName }}上已登录的
+          Codex。强度越高，通常越慢、用量越大。仅在知己生效。
+        </div>
       </div>
+      <button class="setting advanced" :aria-expanded="section === '记忆与权限'" @click="toggle('记忆与权限')">
+        <ShieldCheck /><span>记忆与权限<small>历史取材、会话保留和任务权限</small></span><ChevronDown />
+      </button>
+      <AccessSettings v-if="section === '记忆与权限'" v-model="options.access" :state="state" />
+      <template v-if="!state.mobile">
+        <button class="setting advanced" @click="editingRules = true">
+          <ListChecks /><span>归属规则<small>区分共用账号下的对话</small></span><ChevronRight />
+        </button>
+        <Dialog v-if="editingRules" title="归属规则" back @return="editingRules = false" @close="editingRules = false">
+          <Rules :threads="[]" :pending="false" @saved="editingRules = false; emit('rulesSaved')"
+            @cancel="editingRules = false" @fail="editingRules = false; emit('fail', $event)" />
+        </Dialog>
+      </template>
     </template>
-    <AccessSettings v-else-if="tab === '记忆与权限'" v-model="options.access" :state="state" />
     <template v-else>
       <h3 class="row"><Sparkles :size="17" />每日洞察</h3>
       <label class="setting split"
@@ -161,14 +189,14 @@ function save() {
         </select>
       </label>
       <label class="setting split">
-        <span>偶尔来信<small>有跨越两个月的变化才考虑写信。随每日分析一起完成，不单独调用模型。</small></span>
+        <span>偶尔来信<small>有跨月变化时随每日分析一起写。</small></span>
         <input v-model="options.letters" type="checkbox" class="switch" aria-label="偶尔来信" />
       </label>
       <h3 class="row"><SlidersHorizontal :size="16" />洞察和回顾</h3>
       <label class="setting split"
         ><span
           >参考 Codex 后来的回复<small
-            >分析和聊天时，可把本人对话中的部分结果、建议和对照表一起交给当前模型。关闭后不再抽取这些回复。</small
+            >分析和聊天时，将本人对话里的部分回复交给模型。</small
           ></span
         ><input type="checkbox" class="switch" v-model="options.outcomes"
       /></label>
@@ -207,7 +235,7 @@ function save() {
       <small v-if="invalid" class="sub">请检查模型与强度组合</small>
       <small v-else-if="!general.name.trim() || !general.time" class="sub">请补全称呼和时间</small>
       <small v-else class="sub">{{
-        tab === '常规' ? '启动、后台和自动回顾按电脑保存' : '只保存在' + state.deviceName + '，下次分析时生效'
+        tab === '常规' ? '启动、后台和自动回顾按电脑保存' : '保存在' + state.deviceName
       }}</small>
       <button class="solid" :disabled="busy" @click="save">保存设置 <Check :size="16" /></button>
     </div>
@@ -242,6 +270,9 @@ function save() {
   margin-top: 3px;
   font-size: 12px;
 }
+.advanced[aria-expanded="true"] { color: var(--teal); }
+.advanced[aria-expanded="true"] > svg:last-child { transform: rotate(180deg); }
+.drawer { padding: 0 4px 14px; }
 .preferences .setting select {
   width: 120px;
   padding: 8px 10px;

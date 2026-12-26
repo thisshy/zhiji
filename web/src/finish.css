@@ -231,7 +231,6 @@ select,
 }
 .hero h2,
 .list-card h3,
-.mini h3,
 .detail-title,
 .daily h3,
 .report-block h3 {
@@ -279,9 +278,7 @@ select,
   scale: 0.55;
 }
 .daily,
-.notes,
 .list-card,
-.mini,
 .entry-row,
 .report,
 .tools,
@@ -322,8 +319,7 @@ select,
 .list-card .item-foot {
   min-height: 35px;
 }
-.insight-grid .list-card h3,
-.mini h3 {
+.insight-grid .list-card h3 {
   font-family: var(--title);
   font-size: 18px;
 }
@@ -551,8 +547,6 @@ dialog[open] ~ dialog[open]::backdrop {
     top: 54%;
   }
   .daily,
-  .notes,
-  .mini,
   .list-card,
   .tools {
     padding: 20px;
@@ -637,8 +631,7 @@ dialog[open] ~ dialog[open]::backdrop {
 @media (max-width: 385px) {
   .daily,
   .tools,
-  .list-card,
-  .mini {
+  .list-card {
     padding: 17px;
   }
   .appearance .switcher button {

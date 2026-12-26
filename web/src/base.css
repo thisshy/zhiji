@@ -214,7 +214,6 @@ mark {
 .sign,
 .tabs,
 .tabs button,
-.section-title,
 .page-head,
 .greet,
 .bookmark,
@@ -227,7 +226,6 @@ nav,
 nav button,
 .library-row,
 .source,
-.memory-teaser,
 .modal-head,
 .actions,
 .switcher {
@@ -236,7 +234,6 @@ nav button,
   gap: 10px;
 }
 .spread,
-.section-title,
 .page-head,
 .bar {
   justify-content: space-between;
@@ -260,7 +257,6 @@ nav button,
   margin-left: auto;
 }
 .left-text,
-.mini,
 .entry-row,
 .report {
   text-align: left;
@@ -717,11 +713,13 @@ main.frame {
     gap: 5px 8px;
     margin-bottom: 10px;
   }
-  .growth .page-head > div {
+  .growth .page-head > div:first-child {
     display: contents;
   }
-  .growth .page-head .solid {
+  .growth .page-head .growth-tools {
     grid-area: 1/2;
+  }
+  .growth .page-head .solid {
     min-height: 36px;
     font-size: 13px;
     padding: 7px 13px;

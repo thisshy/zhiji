@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
+import { computed, ref, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import {
-  Brain,
+  CalendarDays,
+  Ellipsis,
+  BookMarked,
   Waves,
   Sun,
   Compass,
@@ -37,7 +39,7 @@ import type { View, Insight, Item, Question, Page, Thread, Ref, Feedback, Profil
 import { theme, themes, setTheme, dark } from './appearance'
 import { answerText, editAnswer, clearDrafts, discard, hasDraft } from './drafts'
 import { insightIcon, accent } from './insights'
-import { description, mismatch } from './models'
+import { mismatch } from './models'
 import ZhiMark from './ZhiMark.vue'
 import Arrival from './Arrival.vue'
 import StatusIsland from './StatusIsland.vue'
@@ -267,7 +269,28 @@ const currentItem = computed(
       Insight | undefined,
 )
 const openedLetter = computed(() => s.value?.letters.find(v => v.id === selected.value))
-const growthTabs = ['后来呢', '来信', '我的变化', '聊过', '日历', '回顾', '记忆', '回答', '反馈']
+const growthTabs = ['后来呢', '来信', '聊过', '回顾'] as const
+const shelf = ref<'日历' | '记忆' | ''>('')
+const menu = ref<HTMLDetailsElement>()
+const pendingMemory = computed(() => s.value?.memories.filter(m => !m.feedback.vote).length || 0)
+function startNote() {
+  if (menu.value) menu.value.open = false
+  editNote.value = true
+  nextTick(() => noteInput.value?.focus())
+}
+const noteInput = ref<HTMLTextAreaElement>()
+function closeOutside(e: Event) {
+  if (menu.value?.open && !menu.value.contains(e.target as Node)) menu.value.open = false
+}
+function dismissMenu(e: KeyboardEvent) {
+  if (e.key === 'Escape' && menu.value?.open) {
+    e.stopPropagation()
+    e.preventDefault()
+    menu.value.open = false
+    menu.value.querySelector('summary')?.focus()
+  }
+}
+
 const earlierMemories = computed(() => s.value?.memories.filter(m => currentItem.value &&
   m.id !== currentItem.value.id && m.feedback.vote === 'agree' && m.ts <= currentItem.value.ts &&
   (!m.replacedBy || m.replacedBy === currentItem.value.id)) || [])
@@ -278,22 +301,28 @@ function letter(id: string) {
   }
 }
 function changeProgress(item: Item, status: Progress) {
+  if (menu.value) menu.value.open = false
   const next = item.feedback.status === status ? '' : status
   mark(item, { status: next }, next === 'later' ? '七天内不再提醒' : next ? progressNames[next] : '已恢复提醒')
 }
 const openedReport = computed(() => s.value?.reports.find((r) => r.id === selected.value))
 const currentQuestion = computed(() => s.value?.questions.find((q) => q.id === selected.value))
+function feedbackLabel(item: Item) {
+  const f = item.feedback
+  return f.vote === 'agree' ? '有帮助' : f.vote === 'disagree' ? '不同意' : f.note ? '有补充' : ''
+}
 const filtered = computed(
   () =>
     s.value?.insights.filter(
       (i) =>
-        (tab.value === '全部' || (tab.value === '已收藏' ? i.feedback.star : i.area === tab.value)) &&
+        (tab.value === '全部' || (tab.value === '已收藏' && i.feedback.star) ||
+          (tab.value === '我的反馈' && feedbackLabel(i)) || i.area === tab.value) &&
         (i.title + i.lead + i.reason + i.action + (i.feedback.note || ''))
           .toLowerCase()
           .includes(find.value.trim().toLowerCase()),
     ) ?? [],
 )
-const areas = computed(() => ['全部', '已收藏', ...new Set(s.value?.insights.map((i) => i.area) ?? [])])
+const areas = computed(() => ['全部', '已收藏', '我的反馈', ...new Set(s.value?.insights.map((i) => i.area) ?? [])])
 const listing = computed(() =>
   profiles.value.filter(
     (t) => t.owner === ownership.value && t.title.toLowerCase().includes(query.value.trim().toLowerCase()),
@@ -307,7 +336,7 @@ const modalDraft = computed({
   },
 })
 const analyzing = computed(() => !!s.value?.running.analysis || isAnalyzing.value)
-const replyHistory = computed(() => s.value?.questions.filter((x) => x.answer?.text) ?? [])
+const replyHistory = computed(() => s.value?.questions.filter((x) => x.answer?.text && !x.answer.skip).sort((a,b) => b.answer!.ts - a.answer!.ts) ?? [])
 function openFinder(value = '') {
   if (!s.value || target.value) return
   close()
@@ -315,7 +344,7 @@ function openFinder(value = '') {
   finder.value = true
 }
 function shortcuts(e: KeyboardEvent) {
-  if (e.isComposing || e.altKey || !s.value || modal.value || target.value || currentTopic.value || temporaryTopic.value !== null || removing.value.length) return
+  if (e.isComposing || e.altKey || !s.value || modal.value || shelf.value || target.value || currentTopic.value || temporaryTopic.value !== null || removing.value.length) return
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault()
     if (finder.value) finder.value = false
@@ -330,8 +359,7 @@ function searchDestination(to: 'calendar' | 'saved' | 'history') {
 }
 function openCalendar(date = '') {
   calendarDate.value = date
-  timeline.value = '日历'
-  goto('growth')
+  shelf.value = '日历'
 }
 function openInsights(value = '全部') {
   find.value = ''
@@ -399,8 +427,7 @@ function openLibrary(scope: keyof typeof owners) {
   open('history')
 }
 function openMemories() {
-  timeline.value = '记忆'
-  goto('growth')
+  shelf.value = '记忆'
 }
 function periodMode(mode: string) {
   dateMode.value = mode
@@ -409,6 +436,7 @@ function periodMode(mode: string) {
 function goto(p: Page) {
   if (!isAnalyzing.value) toast.value = ''
   page.value = p
+  shelf.value = ''
   finder.value = false
   close()
   window.scrollTo({ top: 0, behavior: 'instant' })
@@ -431,7 +459,7 @@ function open(t: Panel | 'talk', id = '', term = '') {
     loadThreads()
   }
   if (t === 'settings') settingsTab.value = id || '常规'
-  if (s.value && (t === 'settings' || t === 'newreport' || t === 'confirm')) {
+  if (s.value && (t === 'newreport' || t === 'confirm')) {
     const opts = s.value.analysisOptions
     choice.value = { ...(t === 'newreport' && !opts.same ? opts.report : opts.daily) }
     loadModels()
@@ -676,6 +704,9 @@ onMounted(async () => {
   clock = window.setInterval(() => (now.value = new Date()), 30000)
   document.addEventListener('visibilitychange', regain)
   document.addEventListener('keydown', shortcuts)
+  document.addEventListener('keydown', dismissMenu, true)
+  document.addEventListener('pointerdown', closeOutside, true)
+  document.addEventListener('focusin', closeOutside, true)
   window.addEventListener('online', regain)
   window.addEventListener('offline', offline)
 })
@@ -684,6 +715,9 @@ onUnmounted(() => {
   clearTimeout(toastTimer)
   clearInterval(clock)
   document.removeEventListener('keydown', shortcuts)
+  document.removeEventListener('keydown', dismissMenu, true)
+  document.removeEventListener('pointerdown', closeOutside, true)
+  document.removeEventListener('focusin', closeOutside, true)
   window.removeEventListener('online', regain)
   window.removeEventListener('offline', offline)
   window.removeEventListener('hashchange', openPhoneLink)
@@ -744,7 +778,6 @@ onUnmounted(() => {
         @all="openInsights()"
         @memory="openMemories"
         @letter="letter"
-        @journeys="goto('growth'); timeline = '后来呢'"
         @analyze="s.analysisOptions.access.history ? open('confirm') : open('settings', '记忆与权限')"
         @question="open('question', $event.id)"
         @open="record"
@@ -797,15 +830,15 @@ onUnmounted(() => {
             </div>
             <button class="left-text" @click="record(i)">
               <h3>{{ i.title }}</h3>
-              <p>{{ i.lead }}</p>
+              <p>{{ tab === '我的反馈' ? i.feedback.note || i.action || i.lead : i.lead }}</p>
             </button>
             <button class="row spread item-foot" @click="record(i)">
-              <span>{{ label(i.date, true) }} · {{ i.refs.length }} 处依据</span><ArrowRight :size="18" />
+              <span>{{ label(i.date, true) }} · {{ tab === '我的反馈' ? feedbackLabel(i) : i.refs.length + ' 处依据' }}</span><ArrowRight :size="18" />
             </button>
           </article>
         </div>
         <p v-if="!filtered.length" class="panel empty">
-          {{ tab === '已收藏' ? '点击洞察旁的书签，就能在这里找到它。' : '没有符合条件的洞察。' }}
+          {{ find.trim() ? '没有找到相关洞察。' : tab === '已收藏' ? '还没有收藏。' : tab === '我的反馈' ? '还没有给洞察留过反馈。' : '没有找到相关洞察。' }}
         </p>
       </div>
 
@@ -820,13 +853,16 @@ onUnmounted(() => {
               >{{ replyHistory.length }} 次回答
             </p>
           </div>
-          <button
-            class="solid"
-            @click="s.analysisOptions.access.history ? open('newreport') : open('settings', '记忆与权限')"
-            :disabled="analyzing"
-          >
-            <NotebookPen :size="17" />{{ analyzing ? '正在整理' : '生成回顾' }}
-          </button>
+          <div class="row growth-tools">
+            <button class="border-btn" @click="openCalendar()"><CalendarDays :size="16" />日历</button>
+            <button
+              v-if="timeline === '回顾'" class="solid"
+              @click="s.analysisOptions.access.history ? open('newreport') : open('settings', '记忆与权限')"
+              :disabled="analyzing"
+            >
+              <NotebookPen :size="17" />{{ analyzing ? '整理中' : '生成回顾' }}
+            </button>
+          </div>
         </div>
         <div class="tabs" v-liquid>
           <button
@@ -834,25 +870,15 @@ onUnmounted(() => {
             :key="t"
             :aria-pressed="timeline === t"
             :class="{ active: timeline === t }"
-            @click="timeline = t; ($event.currentTarget as HTMLElement).scrollIntoView({ block:'nearest',inline:'nearest' })"
+            @click="timeline = t"
           >
             {{ t }}<span v-if="t === '来信' && s.letters.some(x => !x.read)" class="mail-dot" aria-label="未读"></span>
           </button>
         </div>
-        <Later v-if="timeline === '后来呢' || timeline === '我的变化'" :view="s" :changes="timeline === '我的变化'"
+        <Later v-if="timeline === '后来呢'" :view="s"
           @jump="jump" @inspect="open('insight', $event)" @fail="fail" />
         <Mailbox v-if="timeline === '来信'" :letters="s.letters"
           :enabled="s.analysisOptions.letters && s.analysisOptions.access.history" @read="letter" />
-        <Calendar
-          v-if="timeline === '日历'"
-          :state="s"
-          :date="calendarDate"
-          @change="calendarDate = $event"
-          @jump="jump"
-          @fail="fail"
-          @day="showDay"
-          @report="open('report', $event)"
-        />
         <div v-if="timeline === '回顾'" class="report-grid">
           <button v-for="r in s.reports" :key="r.id" class="panel report" @click="open('report', r.id)">
             <div class="cover">
@@ -877,66 +903,9 @@ onUnmounted(() => {
             选择一个月或一年，从那段时间的对话中生成第一份回顾。
           </p>
         </div>
-        <div v-if="timeline === '记忆'" class="entries">
-          <p class="muted">
-            {{
-              s.analysisOptions.access.ownMemory
-                ? '点开一条记忆核对依据，确认后可用于后续分析。'
-                : '已暂停使用知己的长期记忆。以前的记录保留在这里。'
-            }}
-          </p>
-          <button class="panel entry-row" v-for="i in s.memories" :key="i.id" @click="record(i)">
-            <div class="row">
-              <span class="tag">{{
-                i.replacedBy ? '已被取代' : i.feedback.vote === 'agree' ? '已确认' : i.feedback.vote === 'disagree' ? '已否认' : '待确认'
-              }}</span><span class="sub">{{ label(i.date, true) }}</span
-              ><ChevronRight class="push" />
-            </div>
-            <h3>{{ i.title }}</h3>
-            <p>{{ i.feedback.note || i.lead }}</p>
-          </button>
-          <p v-if="!s.memories.length" class="panel empty">出现新的长期目标或明确偏好时，知己会请你确认。</p>
-        </div>
-        <TalkHistory v-if="timeline === '聊过'" :topics="discussed"
+        <TalkHistory v-if="timeline === '聊过'" :topics="discussed" :answers="replyHistory" @answer="open('question', $event)"
           @open="discuss" @temporary="temporaryTopic = ''" @remove="confirmRemoval"
           @pin="(id, enabled) => submit('talk/pin', { id, enabled })" />
-        <div v-if="timeline === '回答'" class="entries">
-          <button
-            class="panel entry-row"
-            v-for="q in replyHistory"
-            :key="q.id"
-            @click="open('question', q.id)"
-          >
-            <div class="row spread">
-              <span class="sub">{{ label(q.date, true) }}</span><ChevronRight />
-            </div>
-            <h3>{{ q.prompt }}</h3>
-            <p>{{ q.answer?.text }}</p>
-          </button>
-          <p v-if="!replyHistory.length" class="panel empty">
-            在「今天」写下第一份回答，以后就能回来看那时的想法。
-          </p>
-        </div>
-        <div v-if="timeline === '反馈'" class="entries">
-          <button
-            class="panel entry-row"
-            v-for="i in s.insights.filter((x) => x.feedback.vote || x.feedback.note)"
-            :key="i.id"
-            @click="record(i)"
-          >
-            <div class="row">
-              <span class="tag">{{
-                i.feedback.vote === 'agree' ? '有帮助' : i.feedback.vote === 'disagree' ? '不同意' : '有补充'
-              }}</span><span class="sub">{{ label(i.date, true) }}</span
-              ><ChevronRight class="push" />
-            </div>
-            <h3>{{ i.title }}</h3>
-            <p>{{ i.feedback.note || i.action || i.lead }}</p>
-          </button>
-          <p v-if="!s.insights.some((x) => x.feedback.vote || x.feedback.note)" class="panel empty">
-            告诉知己哪条建议有帮助，哪条判断偏了。下一次分析时会参考你的反馈。
-          </p>
-        </div>
       </div>
 
       <div v-if="page === 'me'" class="page personal">
@@ -1003,23 +972,13 @@ onUnmounted(() => {
                 </button>
               </div>
             </div>
-            <button class="setting" @click="open('settings', '记忆与权限')">
-              <ShieldCheck /><span
-                ><strong>记忆与权限</strong>
-                <small
-                  >{{
-                    s.analysisOptions.access.codexMemory
-                      ? s.analysisOptions.access.memoryScope === 'native'
-                        ? 'Codex 原生记忆'
-                        : '仅本人 Codex 记忆'
-                      : '未读取 Codex 记忆'
-                  }}
-                  · {{ s.analysisOptions.access.keepThreads ? '会话可在 Codex 查看' : '临时会话' }}</small
-                > </span
-              ><ChevronRight />
+            <button class="setting" @click="openMemories">
+              <BookMarked /><span><strong>长期记忆</strong>
+              <small>{{ s.memories.length }} 条{{ pendingMemory ? ' · ' + pendingMemory + ' 条待确认' : '' }}</small></span>
+              <ChevronRight />
             </button>
             <button class="setting" @click="openLibrary('mine')">
-              <Search /><span><strong>对话与归属</strong><small>搜索 Codex 历史，核对本人对话</small></span
+              <Search /><span><strong>对话与归属</strong><small>按标题查找，批量调整</small></span
               ><ChevronRight />
             </button>
             <button class="setting" :disabled="busy || !!s.running.refresh" @click="refreshLocal">
@@ -1033,7 +992,7 @@ onUnmounted(() => {
               <Smartphone /><span
                 ><strong>手机访问</strong
                 ><small>{{
-                  s.mobileEnabled ? '指定手机可通过 Tailscale 直接打开' : '已关闭 · 查看本机链接'
+                  s.mobileEnabled ? '已允许指定手机访问' : '已关闭'
                 }}</small></span
               ><ChevronRight />
             </button>
@@ -1051,22 +1010,15 @@ onUnmounted(() => {
                 ><strong>在 Codex 中继续</strong
                 ><small>{{
                   s.analysisOptions.access.actions
-                    ? '查看留存会话，或把新任务交给 Codex'
+                    ? '查看会话或交接任务'
                     : '查看已保留的知己会话'
                 }}</small></span
               ><ArrowUpRight />
             </button>
-            <button class="setting" @click="open('settings', '分析模型')">
-              <Brain /><span
-                ><strong>分析模型</strong
-                ><small
-                  >每日洞察 · {{ description(s.analysisOptions.daily, catalog) }}<br />回顾 ·
-                  {{
-                    s.analysisOptions.same ? '沿用每日洞察' : description(s.analysisOptions.report, catalog)
-                  }}</small
-                ></span
-              >
-              <ChevronRight />
+            <button class="setting" @click="open('settings','高级设置')">
+              <SlidersHorizontal /><span><strong>高级设置</strong>
+                <small>分析模型、记忆与权限{{ s.mobile ? '' : '、归属规则' }}</small>
+              </span><ChevronRight />
             </button>
             <div class="row spread setting">
               <Clock3 /><span
@@ -1098,14 +1050,40 @@ onUnmounted(() => {
             </div>
             <div class="privacy">
               <div class="row"><ShieldCheck :size="16" />关于隐私</div>
-              分析时按「记忆与权限」选择材料。知己的原文检索只用归为本人的对话。Codex
-              原生记忆可能包含共用账号的其他内容。
+              仅检索本人对话。Codex 原生记忆可能包含共用账号的其他内容。
             </div>
           </div>
         </div>
       </div>
     </main>
 
+    <Dialog v-if="shelf" :title="shelf === '日历' ? '对话日历' : '长期记忆'"
+      :wide="shelf === '日历'" :class="{ 'date-shelf': shelf === '日历' }" @close="shelf = ''">
+        <Calendar v-if="shelf === '日历'"
+          :state="s"
+          :date="calendarDate"
+          @change="calendarDate = $event"
+          @jump="jump"
+          @fail="fail"
+          @day="showDay"
+          @report="open('report', $event)"
+        />
+        <div v-else class="entries">
+          <p v-if="!s.analysisOptions.access.ownMemory" class="muted">已暂停使用知己记忆</p>
+          <button class="panel entry-row" v-for="i in s.memories" :key="i.id" @click="record(i)">
+            <div class="row">
+              <span class="tag">{{
+                i.replacedBy ? '已被取代' : i.feedback.vote === 'agree' ? '已确认' : i.feedback.vote === 'disagree' ? '已否认' : '待确认'
+              }}</span><span class="sub">{{ label(i.date, true) }}</span
+              ><ChevronRight class="push" />
+            </div>
+            <h3>{{ i.title }}</h3>
+            <p>{{ i.feedback.note || i.lead }}</p>
+          </button>
+          <p v-if="!s.memories.length" class="panel empty">还没有长期记忆。</p>
+        </div>
+      <StatusIsland v-if="!modal && !target" :text="toast" :has-error="warning" />
+    </Dialog>
     <SearchPanel
       v-if="finder"
       :state="s"
@@ -1122,14 +1100,14 @@ onUnmounted(() => {
       v-if="modal"
       :key="modal"
       :title="panelNames[modal]"
-      :back="finder"
+      :back="finder || !!shelf"
       :wide="['history', 'sources', 'report'].includes(modal)"
       @close="close"
       @return="close"
     >
       <LetterPaper v-if="modal === 'letter' && openedLetter" :letter="openedLetter" :name="name" @jump="jump" />
       <template v-if="(modal === 'insight' || modal === 'memory') && currentItem">
-        <div class="row">
+        <div class="row detail-meta">
           <span class="tag">{{ currentItem.area }}</span><span class="sub"
             >{{ currentItem.kind || '记忆提议' }} · {{ label(currentItem.date, true) }}</span
           >
@@ -1143,22 +1121,25 @@ onUnmounted(() => {
           >
             <Bookmark :fill="currentItem.feedback.star ? 'currentColor' : 'none'" />
           </button>
+          <details v-if="modal === 'insight'" class="insight-menu" ref="menu">
+            <summary class="icon-btn" aria-label="更多操作" title="更多操作"><Ellipsis :size="20" /></summary>
+            <div class="menu-list">
+              <button v-for="(text,k) in progressNames" :key="k" :disabled="busy"
+                :aria-pressed="currentItem.feedback.status === k" @click="changeProgress(currentItem,k)">
+                {{ currentItem.feedback.status === k ? '恢复提醒' : k === 'later' ? '七天后再聊' : text }}
+                <Check v-if="currentItem.feedback.status === k" :size="15" />
+              </button>
+              <button @click="startNote"><PencilLine :size="15" />{{ currentItem.feedback.note ? '修改补充' : '补充想法' }}</button>
+            </div>
+          </details>
         </div>
         <h2 class="detail-title">{{ currentItem.title }}</h2>
+        <small v-if="currentItem.feedback.status && currentItem.feedback.status !== 'later'" class="sub">{{ progressNames[currentItem.feedback.status] }}</small>
         <p class="detail">{{ currentItem.lead }}</p>
         <template v-if="modal === 'insight'">
           <p v-if="currentItem.reason" class="detail follow-paragraph">{{ currentItem.reason }}</p>
           <p v-if="currentItem.action" class="detail follow-paragraph">{{ currentItem.action }}</p>
-          <div class="row wrap follow-controls">
-            <button v-for="(text,k) in progressNames" :key="k" class="chip"
-              :class="{ picked: currentItem.feedback.status === k }" :disabled="busy"
-              :aria-pressed="currentItem.feedback.status === k" @click="changeProgress(currentItem,k)">
-              {{ text }}
-            </button>
-          </div>
-          <small v-if="currentItem.feedback.status" class="muted">
-            {{ currentItem.feedback.status === 'later' ? '暂缓到 ' + moment(currentItem.feedback.until,true) + '。' : '已停止重复提醒。' }}再点一次恢复。
-          </small>
+          <p v-if="currentItem.feedback.status === 'later'" class="muted small">暂缓至 {{ moment(currentItem.feedback.until) }}</p>
           <button class="solid join-talk" @click="discuss(currentItem.id)">
             <MessagesSquare :size="16" />{{ currentItem.talk.length ? '接着聊' : '和知己聊聊' }}
           </button>
@@ -1184,7 +1165,7 @@ onUnmounted(() => {
           </template>
           <small v-if="!s.analysisOptions.access.ownMemory" class="muted">当前已暂停使用知己的长期记忆。</small>
         </div>
-        <h3 class="section-label">对话依据 <span class="sub">· 点击查看前后文</span></h3>
+        <h3 class="section-label">原话</h3>
         <Sources :refs="currentItem.refs" @open="jump" />
         <div class="response" v-if="!currentItem.replacedBy">
           <div class="row wrap">
@@ -1214,20 +1195,23 @@ onUnmounted(() => {
             >
               <ThumbsDown :size="15" />{{ modal === 'insight' ? '不同意' : '不准确' }}
             </button>
-            <button class="chip" @click="editNote = !editNote">
+            <button v-if="modal === 'memory'" class="chip" @click="editNote = !editNote">
               <PencilLine :size="15" />{{
-                currentItem.feedback.note ? '修改补充' : modal === 'memory' ? '更正' : '补充想法'
+                currentItem.feedback.note ? '修改补充' : '更正'
               }}
             </button>
           </div>
           <p v-if="currentItem.feedback.note && !editNote" class="written">{{ currentItem.feedback.note }}</p>
           <template v-if="editNote">
             <textarea
+              ref="noteInput"
               v-model="feedbackText"
               rows="3"
               maxlength="1200"
               :placeholder="modal === 'memory' ? '希望知己记住的准确表述…' : '哪里说得不对，或你想补充什么？'"
             ></textarea>
+            <div class="actions">
+            <button class="plain" @click="editNote = false; feedbackText = currentItem.feedback.note || ''">取消</button>
             <button
               class="solid"
               :disabled="busy || (modal === 'memory' && !feedbackText.trim())"
@@ -1241,6 +1225,7 @@ onUnmounted(() => {
             >
               {{ modal === 'memory' ? '更正并记住' : '保存补充' }}
             </button>
+            </div>
           </template>
         </div>
       </template>
@@ -1435,6 +1420,8 @@ onUnmounted(() => {
         :loading="modelsLoading"
         :issue="modelIssue"
         @refresh="loadModels"
+        @fail="fail"
+        @rules-saved="notify('归属规则已保存')"
         @save="submit('prefs', $event, close, '设置已保存')"
       />
       <template v-if="modal === 'history'">
@@ -1448,8 +1435,8 @@ onUnmounted(() => {
             {{ desc }} {{ profiles.filter((x) => x.owner === t).length }}
           </button>
         </div>
-        <Rules :mobile="s.mobile" :threads="profiles" :pending="ownership === 'unknown'"
-          @fail="fail" @saved="notify('本机规则已保存，已收录的记录未改变')"
+        <Rules v-if="ownership === 'unknown'" :threads="profiles" pending
+          @fail="fail"
           @pick="ids => { query = ''; picks = ids }" />
         <label class="search"
           ><Search :size="17" /><input
@@ -1534,7 +1521,7 @@ onUnmounted(() => {
       <p class="muted">知己会删除这些问答。手动同步后，另一台电脑也会收到删除记录。Codex 会话不受影响。</p>
       <label v-if="linkedAnswers.length" class="row">
         <input type="checkbox" v-model="eraseAnswers" :disabled="busy" />
-        同时删除「回答」里对应的 {{ linkedAnswers.length }} 条原文
+        同时删除关联的 {{ linkedAnswers.length }} 条回答
       </label>
       <p v-if="deleteError" class="notice" role="alert">{{ deleteError }}</p>
       <div class="actions">
@@ -1553,7 +1540,7 @@ onUnmounted(() => {
       v-if="target"
       :target="target"
       :term="highlight"
-      :back="!!modal || finder || !!currentTopic"
+      :back="!!modal || finder || !!shelf || !!currentTopic"
       @close="target = undefined"
       @fail="readerFail"
       @notify="notify"
@@ -1561,7 +1548,7 @@ onUnmounted(() => {
       <StatusIsland :text="toast" :has-error="warning" />
     </Reader>
     <StatusIsland
-      v-if="!modal && !target && !finder && !currentTopic"
+      v-if="!modal && !target && !shelf && !finder && !currentTopic"
       :text="toast"
       :task="activity"
       :has-error="!!toast && warning"
@@ -1571,7 +1558,28 @@ onUnmounted(() => {
 
 <style scoped>
 .mail-dot { width: 6px; height: 6px; background:var(--sun); border-radius:50%; }
-.follow-controls { margin: 18px 0 7px; }
+.detail-meta .sub { min-width:0; }
+.insight-menu { position:relative; }
+.insight-menu summary { list-style:none; cursor:pointer; }
+.insight-menu summary::-webkit-details-marker { display:none; }
+.insight-menu[open] summary { color:var(--teal); background:var(--tint); }
+.menu-list {
+  position:absolute; z-index:5; right:0; top:calc(100% + 5px); width:164px; padding:6px;
+  background:var(--surface); border:1px solid var(--rule); border-radius:15px; box-shadow:0 8px 28px #0c292427;
+}
+.menu-list button { display:flex; align-items:center; gap:8px; width:100%; border-radius:10px; padding:10px 12px; font-size:14px; }
+.menu-list button:hover, .menu-list button:focus-visible { background:var(--soft); }
+.menu-list button[aria-pressed=true] { color:var(--teal); }
+.menu-list button:last-child { margin-top:3px; border-top:1px solid var(--rule); color:var(--teal); }
+.growth-tools { gap:6px; }
+.growth-tools button { padding:9px 13px; }
+@media(min-width:761px){ dialog.date-shelf { width:min(940px,94vw); } }
+@media(max-width:760px){
+  .growth-tools button { font-size:13px; min-height:36px; padding:7px 10px; gap:5px; }
+  .growth .page-head { grid-template-columns:minmax(0,1fr) auto; }
+  .growth > .tabs { justify-content:space-between; width:100%; margin-left:0; }
+  .growth > .tabs button { flex:1; justify-content:center; }
+}
 .memory-path { display:grid; gap:12px; margin-top:14px; }
 .memory-path p { border-left:2px solid var(--tint-deep); padding:4px 14px; }
 .memory-path small { display:block; }

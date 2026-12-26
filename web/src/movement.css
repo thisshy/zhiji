@@ -170,8 +170,6 @@ nav button.on svg,
 :is(
   .deck,
   .daily,
-  .more,
-  .notes,
   .tools,
   .insight-grid > .list-card:nth-child(-n + 9),
   .entries > .entry-row:nth-child(-n + 6),
@@ -188,13 +186,11 @@ nav button.on svg,
 .report:nth-child(2) {
   animation-delay: 45ms;
 }
-.more,
 .list-card:nth-child(3),
 .entry-row:nth-child(3),
 .report:nth-child(3) {
   animation-delay: 72ms;
 }
-.notes,
 .list-card:nth-child(n + 4),
 .entry-row:nth-child(n + 4),
 .report:nth-child(n + 4) {
@@ -251,16 +247,14 @@ nav button.on svg,
   scale: 0.95;
   transition-duration: 80ms;
 }
-:where(.list-card, .mini, .entry-row, .report, .calendar-report) {
+:where(.list-card, .entry-row, .report, .calendar-report) {
   transition:
     box-shadow 0.33s var(--drift),
     border-color 0.26s,
     translate 0.36s var(--drift);
 }
-.mini .sign,
 .item-foot svg,
 .entry-row .push,
-.mini .push,
 .report .row svg,
 .source > svg,
 .setting > svg:last-child,
@@ -303,7 +297,6 @@ nav button.on svg,
   scale: 1.2 0.9;
 }
 @media (hover: hover) and (pointer: fine) {
-  .mini:hover,
   .list-card:hover,
   .report:hover,
   .entry-row:hover,
@@ -312,7 +305,6 @@ nav button.on svg,
     box-shadow: 0 12px 28px var(--tint-shadow);
     border-color: var(--rim);
   }
-  .mini:hover .sign,
   .daily:focus-within .q-icon,
   .brand:hover .join-icon {
     scale: 1.06;
@@ -333,7 +325,6 @@ nav button.on svg,
   .setting:hover > svg:last-child {
     translate: 3px 0;
   }
-  .mini:hover .lucide-arrow-up-right,
   .report:hover .lucide-arrow-up-right {
     translate: 2px -2px;
   }
@@ -417,7 +408,6 @@ details[open] > :not(summary) {
 .source,
 .journey-link,
 .setting,
-.memory-teaser,
 .library-row button {
   transition:
     background-color 0.16s,
@@ -603,8 +593,6 @@ dialog .dust {
     .page-head,
     .deck,
     .daily,
-    .notes,
-    .more,
     .panel,
     .entry,
     .hero .landscape,
@@ -649,7 +637,6 @@ dialog .dust {
 }
 :is([data-motion='off'], [data-motion='soft'])
   :is(
-    .mini,
     .report,
     .entry-row,
     .list-card,

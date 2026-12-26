@@ -185,9 +185,14 @@ def trail(db, term, month="", newest=False, offset=0, size=25):
     months = Counter()
     conversations = set()
     if query and threads:
+        # Match the indexed compact JSON before decoding thousands of unrelated rows.
+        candidate = query if all(c.isascii() or c.upper() == c for c in query) else ""
+        needle = json.dumps(candidate, ensure_ascii=False)[1:-1]
+        haystack = "lower(body)" if candidate.upper() != candidate else "body"
         for (body,) in db.execute(
-            f"""SELECT body FROM replica WHERE kind='message' AND {_VALID_MESSAGE}
-            AND json_extract(body,'$.role')='user'"""
+            rf"""SELECT body FROM replica WHERE kind='message'
+            AND (instr({haystack},?) OR instr(body,'\u') OR ?) AND {_VALID_MESSAGE}
+            AND json_extract(body,'$.role')='user'""", (needle, not candidate)
         ):
             m = json.loads(body)
             if m["tid"] not in threads:
@@ -274,6 +279,16 @@ def discover(db, index, term, role=None, smart=True, limit=14):
     return results
 
 
+def replaced_memories(db, threads):
+    replaced = {}
+    for k, value in records(db, "feedback"):
+        if k.startswith("feedback:memory:") and value.get("vote") == "agree" and value.get("replaces"):
+            new = get(db, k[9:])
+            if new and visible(new, threads):
+                replaced[value["replaces"]] = k[9:]
+    return replaced
+
+
 def conversations(db, threads):
     """A turn is an immutable piece of feedback. Independent keys can be merged offline."""
     groups = {}
@@ -312,13 +327,25 @@ def unpublish(db, tid, device):
         put(db, "thread:" + tid, {}, device, True)
     for key in keys:
         put(db, key, {}, device, True)
-    for key, turn in list(records(db, "feedback")):
-        if key.startswith("feedback:talk:") and any(r["tid"] == tid for r in turn.get("refs", [])):
-            put(db, key, {}, device, True)
-    for kind in ("insight", "memory", "question", "reflection", "report"):
+    removed = set()
+    for kind in ("insight", "memory", "question", "report"):
         for key, value in list(records(db, kind)):
             if any(r["tid"] == tid for r in value.get("refs", [])):
+                removed.add(key)
                 put(db, key, {}, device, True)
+                for prefix in ("answer:", "feedback:", "feedback:pin:"):
+                    if get(db, prefix + key) is not None:
+                        put(db, prefix + key, {}, device, True)
+    for key, value in list(records(db, "feedback")):
+        if (value.get("target") in removed or value.get("opinion") in removed
+                or any(r["tid"] == tid for r in value.get("refs", []))):
+            put(db, key, {}, device, True)
+        elif value.get("replaces") in removed:
+            put(db, key, {**value, "replaces": ""}, device)
+    if removed:
+        for key, value in list(records(db, "reflection")):
+            if removed.intersection(value["keys"]):
+                put(db, key, {**value, "keys": [k for k in value["keys"] if k not in removed]}, device)
 
 
 def publish(db, item, device):
@@ -336,6 +363,15 @@ def publish(db, item, device):
         if not text:
             continue
         content = dict(id=key, tid=tid, role=m["role"], text=text, ts=m["ts"], ordinal=i)
+        if m.get("quotes") and m["role"] == "user":
+            from .thinking import clean_quote
+
+            quotes = [
+                [clean_quote(q, 180), clean_quote(a, 100)] for q, a in m["quotes"][:4]
+            ]
+            safe = [[q, a] for q, a in quotes if q and a]
+            if safe:
+                content["quotes"] = safe
         added += bool(put(db, key, content, device))
     return added
 

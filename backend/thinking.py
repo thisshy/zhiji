@@ -21,7 +21,7 @@ from .common import (
     set_local,
     stamp,
 )
-from .library import conversations, facts, owned, visible
+from .library import conversations, facts, owned, replaced_memories, visible
 from .options import Access, analysis_options
 
 STR = {"type": "string"}
@@ -47,7 +47,13 @@ CARD = shape(
 )
 QUESTION = shape(prompt=STR, hint=STR, sources=CITES)
 MEMO = shape(area={"type": "string", "enum": list(CATEGORIES)}, title=STR, lead=STR, sources=CITES)
-DAILY = shape(insights=array(CARD), question=QUESTION, memories=array(MEMO))
+STEP = shape(stage={"type": "string", "enum": ["起点", "犹豫", "决定", "转折", "结果"]},
+             text=STR, source={"type": "integer"})
+JOURNEY = shape(topic=STR, steps=array(STEP), continuation={"type": "integer"},
+                opinion={"type": "integer"}, revision=STR)
+LETTER = shape(title=STR, paragraphs=array(STR), sources=CITES)
+DAILY = shape(insights=array(CARD), question=QUESTION, memories=array(MEMO),
+              journeys=array(JOURNEY), letter=LETTER)
 SUMMARY = shape(title=STR, lead=STR, sections=array(shape(title=STR, lead=STR, sources=CITES)))
 
 GUIDE = (
@@ -55,7 +61,7 @@ GUIDE = (
     + "\n"
     + voice.EVIDENCE
     + """
-每项 sources 用一到三个不同的材料编号，至少一条本人原话。引用 Codex 必须同时引用对应的本人提问。谈变化要引前后两端，日期仅表示说话时间。同组是同一对话。"""
+时序数字小的发生在前，编号只用来引用。洞察、记忆、问题或回顾每项 sources 用一到三个不同的材料编号，至少一条本人原话。引用 Codex 必须同时引用对应的本人提问。谈变化要引前后两端，日期仅表示说话时间。同组是同一对话。"""
 )
 DAILY_INSTRUCTIONS = voice.DAILY
 
@@ -104,14 +110,29 @@ def clean_quote(text, width=300):
     return s[: width - tail - 4] + "〔省略〕" + s[-tail:]
 
 
+DECISION = re.compile(
+    r"取消|手动|自动吧|先不|不要|不用|别再|不做|不投|改成|改用|换成|按第|选第|选[一二三四五六\d]|"
+    r"方案[一二三四五六\d]|第[一二三四五六\d][种个版项份]|就这|就按|放弃|停掉|暂停|暂缓|删掉|"
+    r"删除|去掉|放下|保留|关闭|开启|区分|算了|撤回|推迟|延期|决定|解决了|做完了|已[经完提交]|"
+    r"搞定|不行|不对|有误|错了|反过来|同意|否决|通过了|不再"
+)
+
+
 def quality(row):
-    text = row["text"]
-    return (
-        row["role"] == "user"
-        and 7 <= len(text) < 2100
-        and not IGNORE.fullmatch(text)
+    text = row["text"].strip()
+    if row["role"] != "user" or not 1 <= len(text) < 2100:
+        return False
+    if row.get("quotes"):
+        return True
+    return bool(DECISION.search(text) or (
+        len(text) >= 7 and not IGNORE.fullmatch(text)
         and len(re.findall(r"[\u4e00-\u9fff]", text)) >= 5
-    )
+    ))
+
+
+def quoted_context(row):
+    # A choice label must never become attributable testimony.
+    return [[q, a] for q, a in row.get("quotes", []) if clean_quote(q, 180) and clean_quote(a, 100)]
 
 
 def day(ts):
@@ -133,6 +154,7 @@ def previous(db, today=None, access=None):
         if access.feedback
         else {}
     )
+    superseded = replaced_memories(db, threads)
     prior = {"往期建议": [], "往期问题": [], "记忆": []}
     for kind, group, limit in (
         ("insight", "往期建议", 12),
@@ -143,7 +165,7 @@ def previous(db, today=None, access=None):
             continue
         entries = []
         for key, row in records(db, kind):
-            if not row.get("refs") or not visible(row, threads) or (today and row["date"] > today):
+            if key in superseded or not row.get("refs") or not visible(row, threads) or (today and row["date"] > today):
                 continue
             reply = (answers if kind == "question" else votes).get(key, {})
             when = day(reply["ts"]) if reply.get("ts") else row["date"]
@@ -165,7 +187,7 @@ def previous(db, today=None, access=None):
         priority = set(important[: limit // 2])
         entries.sort(key=lambda item: item[2] not in priority)
 
-        for when, _, _, row, reply in entries:
+        for when, _, key, row, reply in entries:
             if len(prior[group]) == limit:
                 break
             mids = []
@@ -185,7 +207,7 @@ def previous(db, today=None, access=None):
                 mids.append(ref["mid"])
             if len(mids) != len(row["refs"]):
                 continue
-            item = {"日期": row["date"], "关联原话": mids}
+            item = {"日期": row["date"], "关联原话": mids, "_key": key}
             vote = reply.get("vote")
             if kind == "memory" and not access.feedback and vote != "agree":
                 continue
@@ -218,6 +240,13 @@ def previous(db, today=None, access=None):
                 if not title:
                     continue
                 item.update(旧标题=title, 旧建议=action)
+                state = reply.get("status", "")
+                if state == "later" and reply.get("until", 0) <= stamp():
+                    state = ""
+                if state:
+                    item["进度"] = {"done": "已解决", "mute": "不再提醒", "later": "以后再聊"}.get(state, "")
+                    if state == "later":
+                        item["暂缓至"] = day(reply.get("until", 0))
                 if not action or reply.get("discussion"):
                     item["知己原判断"] = clean_quote(row.get("lead"), 100)
                 if vote in ("agree", "disagree", "later"):
@@ -366,7 +395,16 @@ def choose(db, today, start=None, end=None, search=None, prior=None, outcomes=Tr
         for r in facts(db)
         if quality(r) and (start or "") <= day(r["ts"]) <= min(today, end or today)
     ]
+    rows_for_updates = rows
     chosen, used = [], set()
+    # Preserve the last substantive user statement behind a short reversal.
+    predecessors, last = {}, {}
+    for row in reversed(rows):
+        tid = row["tid"]
+        if tid in last and (len(row["text"]) < 12 or row.get("quotes")):
+            predecessors[row["id"]] = last[tid]
+        if len(row["text"]) >= 7:
+            last[tid] = row
     quota = {}
     limit = 90 if start else 46
 
@@ -376,7 +414,13 @@ def choose(db, today, start=None, end=None, search=None, prior=None, outcomes=Tr
             return False
         text = clean_quote(row["text"], 260 if start else 215)
         key = normalized(text)
-        if len(key) < 6 or key in used:
+        if not key:
+            return False
+        if len(key) < 6 or row.get("quotes"):
+            if not (DECISION.search(text) or (outcomes and row.get("quotes"))):
+                return False
+            key = row["id"]
+        if key in used:
             return False
         chosen.append((row, text))
         quota[tid] = quota.get(tid, 0) + 1
@@ -400,10 +444,16 @@ def choose(db, today, start=None, end=None, search=None, prior=None, outcomes=Tr
                 if len(chosen) >= 5:
                     break
                 add(r, 1)
+        # Save space for decisions that would otherwise lose to long status reports.
+        for row in recent:
+            if len(chosen) >= 8:
+                break
+            if row.get("quotes") or (len(row["text"]) < 12 and DECISION.search(row["text"])):
+                add(row, 2)
         recent.sort(
             key=lambda r: (
                 day(r["ts"]),
-                bool(CHANGE.search(r["text"])),
+                bool(r.get("quotes") or DECISION.search(r["text"]) or CHANGE.search(r["text"])),
                 bool(LONGTERM.search(r["text"])),
             ),
             reverse=True,
@@ -413,6 +463,11 @@ def choose(db, today, start=None, end=None, search=None, prior=None, outcomes=Tr
                 if len(chosen) >= 24:
                     break
                 add(r, maximum)
+        for r, _ in list(chosen):
+            if len(chosen) >= 30:
+                break
+            if r["id"] in predecessors:
+                add(predecessors[r["id"]], 8)
         seeds = {}
         for row, text in chosen:
             seeds.setdefault(row["tid"], text)
@@ -437,6 +492,12 @@ def choose(db, today, start=None, end=None, search=None, prior=None, outcomes=Tr
 
         # Reserve space for earlier decisions even when recent turns filled a thread's quota.
         older = [r for r in rows if day(r["ts"]) < cutoff]
+        from .continuity import related_rows
+        # Earlier evidence may be in a differently named conversation.
+        for row in related_rows(older, [*seeds.values(), *prompts]):
+            if len(chosen) >= 36:
+                break
+            add(row, 3)
         if search:
             active = list(seeds.values())
             queries = [*active[:3], *prompts[:2], *active[3:5]]
@@ -481,13 +542,39 @@ def choose(db, today, start=None, end=None, search=None, prior=None, outcomes=Tr
         if len(chosen) >= limit:
             break
         add(row, 6 if not start else 16)
+    # Don't surface an obsolete plan without its newer short correction. Keep the budget.
+    latest = {}
+    for row in rows_for_updates:
+        if (DECISION.search(row["text"]) or row.get("quotes")) and clean_quote(row["text"]):
+            latest.setdefault(row["tid"], row)
+    kept = {r["id"] for r, _ in chosen}
+    for i, (row, _) in enumerate(list(chosen)):
+        update = latest.get(row["tid"])
+        if (not update or update["id"] in kept or update["ts"] <= row["ts"]
+                or not (LONGTERM.search(row["text"]) or CHANGE.search(row["text"]))):
+            continue
+        if not outcomes and not DECISION.search(update["text"]):
+            continue
+        value = (update, clean_quote(update["text"], 260 if start else 215))
+        if len(chosen) < limit:
+            chosen.append(value)
+        else:
+            chosen[i] = value
+        kept.add(update["id"])
     context, refs, groups = [], {}, {}
+    order = {r["id"]: n for n, (r, _) in enumerate(
+        sorted(chosen, key=lambda v: (v[0]["ts"], v[0].get("ordinal", 0))), 1)}
     for i, (r, text) in enumerate(chosen, 1):
         title = clean_quote(threads[r["tid"]]["title"], 44) or "对话"
         refs[i] = dict(tid=r["tid"], mid=r["id"], title=title, ts=r["ts"])
         # Codex may have generated the title. It is for local navigation, never evidence.
         group = groups.setdefault(r["tid"], len(groups) + 1)
-        context.append([i, day(r["ts"]), f"组{group} · 本人", text])
+        label = f"组{group} · 本人 · 时序{order[r['id']]}"
+        if outcomes and r.get("quotes"):
+            quotes = quoted_context(r)
+            label += " · 配对[所选文字或问题（非本人原话）,本人批注或选择] " + dump(quotes)
+            refs[i]["quoteHash"] = digest(dump(quotes))
+        context.append([i, day(r["ts"]), label, text])
     if outcomes:
         add_outcomes(db, context, refs, min(today, end or today), 10 if start else 6)
     return context, refs
@@ -513,7 +600,14 @@ def similar(a, b):
 
 
 def repeated(kind, record, past, today):
+    if kind == "question":
+        return any(similar(record["prompt"], i["旧问题"])
+                   for i in past["往期问题"] if i["日期"] != today or i.get("本人回答") or i.get("已跳过"))
     if kind == "insight":
+        if any(similar(record["title"], i["旧标题"])
+               and similar(record["lead"], i.get("知己原判断", ""))
+               for i in past["往期建议"] if i["日期"] != today):
+            return True
         if not record["action"]:
             return any(
                 similar(record["title"], i["旧标题"]) for i in past["往期建议"] if i["日期"] != today
@@ -547,6 +641,7 @@ def verify_samples(db, samples, refmap, width):
             or not row
             or row["tid"] != ref["tid"]
             or row["role"] != ref.get("role", "user")
+            or ("quoteHash" in ref and digest(dump(quoted_context(row))) != ref["quoteHash"])
             or (
                 reported(row["text"])
                 if row["role"] == "assistant"
@@ -557,7 +652,42 @@ def verify_samples(db, samples, refmap, width):
             raise engine.ModelError("对话归属或内容已变更，请重新生成。")
 
 
+def answered(db, prompt):
+    """Also catch older answered or deliberately skipped questions outside the prompt window."""
+    for key, answer in records(db, "answer"):
+        if not (answer.get("text") or answer.get("skip")):
+            continue
+        q = get(db, key[7:])
+        if q and similar(prompt, q["prompt"]) and visible(q, owned(db)):
+            return True
+    return False
+
+
+def suppressed(db, record, refs):
+    """Explicit choices outlive the bounded prompt window and apply to the same evidence."""
+    mids = {r["mid"] for r in refs}
+    now = stamp()
+    for key, status in records(db, "feedback"):
+        if not key.startswith("feedback:insight:") or not status.get("status"):
+            continue
+        if status["status"] == "later" and status.get("until", 0) <= now:
+            continue
+        old = get(db, key[9:])
+        if not old:
+            continue
+        shared = mids.intersection(r["mid"] for r in old["refs"])
+        same = similar(record.get("title") or record.get("prompt", ""), old["title"])
+        same_action = bool(record.get("action") and old.get("action") and similar(record["action"], old["action"]))
+        if same or same_action or (shared and (status["status"] != "done" or all(
+            r["ts"] <= status.get("statusAt", status.get("ts", 0)) for r in refs
+        ))):
+            return True
+    return False
+
+
 def daily(root, device, today=None, search=None, generate=engine.analyze, options=None):
+    from . import continuity
+
     today = today or date.today().isoformat()
     with connect(root) as db:
         db.execute("BEGIN")
@@ -566,10 +696,12 @@ def daily(root, device, today=None, search=None, generate=engine.analyze, option
             raise engine.ModelError("已关闭本人历史取材，暂停每日分析。")
         prior = previous(db, today, options.access)
         samples, refmap = choose(db, today, search=search, prior=prior, outcomes=options.outcomes)
+        arcs, ready = continuity.catalogue(db, today, refmap, options)
     if not samples:
         raise engine.ModelError("还没有足够的本人对话，可以在「我的」里核对对话归属。")
     prompt = (
         GUIDE
+        + continuity.guidelines(arcs, ready)
         + DAILY_INSTRUCTIONS.replace("0 到 3 件事", f"0 到 {options.count} 件事")
         + options.instructions()
         + ("" if options.access.ownMemory else "\n不要提出新记忆，memories 必须为空数组。")
@@ -590,8 +722,14 @@ def daily(root, device, today=None, search=None, generate=engine.analyze, option
         if previous(db, today, options.access) != prior:
             raise engine.ModelError("分析期间反馈或对话有变化，请重新生成。")
         verify_samples(db, samples, refmap, 215)
+        if (arcs, ready) != continuity.catalogue(db, today, refmap, options):
+            raise engine.ModelError("来信或事件记录已更新，请重新生成。")
+        if analysis_options(db).letters != options.letters:
+            raise engine.ModelError("来信偏好已变化，请重新生成。")
+        suppressed_question = False
 
         def publish(kind, data, fields):
+            nonlocal suppressed_question
             if not isinstance(data, dict):
                 return
             refs = grounded(data.get("sources"), refmap, personal=kind == "memory")
@@ -600,7 +738,12 @@ def daily(root, device, today=None, search=None, generate=engine.analyze, option
             record = {k: clean_quote(data.get(k), size) for k, size in fields.items()}
             if not all(
                 v for k, v in record.items() if k not in {"action", "reason", "hint"}
-            ) or repeated(kind, record, prior, today):
+            ):
+                return
+            if (repeated(kind, record, prior, today)
+                or (kind == "question" and options.access.feedback and answered(db, record["prompt"]))
+                or (kind != "memory" and suppressed(db, record, refs))):
+                suppressed_question |= kind == "question"
                 return
             if "area" in record and record["area"] not in CATEGORIES:
                 return
@@ -633,7 +776,7 @@ def daily(root, device, today=None, search=None, generate=engine.analyze, option
             and q.get("sources") == []
             and not q.get("hint")
         )
-        if not counts["question"] and not quiet:
+        if not counts["question"] and not quiet and not suppressed_question:
             raise engine.ModelError("材料来源未通过核对，本次未写入。")
         put(
             db,
@@ -649,6 +792,7 @@ def daily(root, device, today=None, search=None, generate=engine.analyze, option
             ),
             device,
         )
+        continuity.save(db, result, refmap, prior, arcs, ready, today, device)
         set_local(db, "last_result", dict(at=now, date=today, **counts))
     return counts
 

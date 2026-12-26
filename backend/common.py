@@ -45,7 +45,7 @@ def config(root: Path = ROOT):
     path = root / "profile.json"
     if path.is_file():
         profile = json.loads(path.read_text("utf-8-sig"))
-        for key in ("owner_patterns", "exclude_patterns", "memory_exclusions", "default_name"):
+        for key in ("owner_names", "exclude_names", "owner_patterns", "exclude_patterns", "memory_exclusions", "default_name"):
             if key in profile:
                 cfg[key] = profile[key]
     return cfg

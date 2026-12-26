@@ -11,7 +11,34 @@ export interface Hit extends Ref {
   text: string
   role: string
 }
+export interface Letter {
+  id: string
+  title: string
+  date: string
+  ts: number
+  paragraphs: string[]
+  refs: Ref[]
+  read: boolean
+}
+export interface Journey {
+  id: string
+  title: string
+  ts: number
+  date: string
+  local?: boolean
+  steps: { stage: string; text: string; ref: Ref }[]
+  opinion?: string
+  earlier?: string
+  earlierDate?: string
+  revision?: string
+}
+export type Progress = '' | 'later' | 'done' | 'mute'
+export const progressNames = { done: '已解决', mute: '不再提醒', later: '以后再聊' }
 export interface Feedback {
+  status?: Progress
+  until?: number
+  replaces?: string
+  changes?: { text: string; vote: string; ts: number }[]
   star?: boolean
   vote?: string
   note?: string
@@ -35,15 +62,18 @@ export interface Item {
   lead: string
   refs: Ref[]
   feedback: Feedback
+  replacedBy?: string
 }
 export interface Insight extends Item {
   talk: Exchange[]
+  pinned?: boolean
   kind: string
   reason: string
   action: string
 }
 export interface Question {
   talk: Exchange[]
+  pinned?: boolean
   id: string
   prompt: string
   date: string
@@ -110,10 +140,12 @@ export interface AnalysisOptions {
   tone: string
   count: number
   focus: string
+  letters: boolean
   autoReport: boolean
   outcomes: boolean
 }
 export interface Thread {
+  manual?: boolean
   id: string
   title: string
   owner: 'mine' | 'unknown' | 'other'
@@ -122,6 +154,7 @@ export interface Thread {
   archived: boolean
 }
 export interface Message {
+  quotes?: [string,string][]
   id: string
   tid: string
   role: string
@@ -161,6 +194,7 @@ export interface View {
   insights: Insight[]
   questions: Question[]
   reports: Report[]
+  letters: Letter[]
   memories: Item[]
   mobile: boolean
   remoteUrl: string

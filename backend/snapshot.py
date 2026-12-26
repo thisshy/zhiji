@@ -10,6 +10,7 @@ from datetime import date, datetime
 from functools import lru_cache
 
 from .common import (
+    stamp,
     atomic,
     connect,
     device_label,
@@ -19,13 +20,14 @@ from .common import (
     records,
     web_dir,
 )
-from .library import conversations, inventory, owned, visible
+from .library import conversations, inventory, owned, replaced_memories, visible
 from .options import analysis_options, desktop_options
 
 
 def collections(db):
     threads = owned(db)
     chats = conversations(db, threads)
+    replaced = replaced_memories(db, threads)
     approved = {k[9:]: v for k, v in records(db, "feedback") if not k.startswith("feedback:talk:")}
     answers = {v["question"]: v for k, v in records(db, "answer")}
     series = sorted((v for k, v in records(db, "reflection")), key=lambda x: x["date"], reverse=True)
@@ -46,15 +48,24 @@ def collections(db):
                 continue
             if kind in ("insight", "question"):
                 row["talk"] = chats.get(k, [])
+                row["pinned"] = bool(approved.get("pin:" + k))
+            if kind == "memory":
+                row["replacedBy"] = replaced.get(k, "")
             if kind in ("insight", "memory"):
                 row["feedback"] = approved.get(k, {})
+                if row["feedback"].get("status") == "later" and row["feedback"].get("until", 0) <= stamp():
+                    row["feedback"] = {**row["feedback"], "status": "", "until": 0}
             if kind == "question":
                 row["answer"] = answers.get(k)
             values.append(row)
         results["memories" if kind == "memory" else kind + "s"] = sorted(
             values, key=lambda v: (-v["ts"], v.get("order", 0))
         )
-    return {**results, "days": series}
+    letters = []
+    for k, v in approved.items():
+        if k.startswith("letter:") and visible(v, threads):
+            letters.append(dict(v, read=bool(approved.get("read:" + v["id"]))))
+    return {**results, "days": series, "letters": sorted(letters, key=lambda v: v["ts"], reverse=True)}
 
 
 def state(store, *, since=""):
@@ -190,7 +201,7 @@ def publish_files(root):
     ]
     for item in data["memories"]:
         fb = item["feedback"]
-        if fb.get("vote") == "agree":
+        if fb.get("vote") == "agree" and not item["replacedBy"]:
             lines.extend(
                 [
                     f"## {item['title']}",

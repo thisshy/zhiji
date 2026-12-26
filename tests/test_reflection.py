@@ -178,7 +178,7 @@ class ReflectionTests(unittest.TestCase):
             return result
 
         self.assertEqual(self.run_daily(1, generate)["insight"], 1)
-        self.assertEqual(self.run_daily(), {"insight": 0, "memory": 0, "question": 1})
+        self.assertEqual(self.run_daily(), {"insight": 0, "memory": 0, "question": 0})
         for numbers in ([1, 1], [1, True], None, "1", [1, 2, 3, 4]):
             self.assertFalse(thinking.select_refs(numbers, {i: i for i in range(5)}))
 

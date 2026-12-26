@@ -14,7 +14,7 @@
 <p align="center">
   <a href="docs/media/day-night.gif"><img src="docs/media/day-night.gif" width="100%" alt="知己桌面首页。点击右上角的日月按钮，天文台与湖面倒影从银河夜色切换到晨光，再回到夜间。" /></a>
   <br />
-  <sub>知己 2.1 · Windows 桌面与手机网页<br />界面实录，内容为演示样例。点击动图可放大。</sub>
+  <sub>知己 3.0 · Windows 桌面与手机网页<br />界面实录，内容为演示样例。点击动图可放大。</sub>
 </p>
 
 ## 先把星图印出来吧
@@ -53,6 +53,22 @@
     </td>
   </tr>
 </table>
+
+## 后来呢？
+
+小舟最后把手电交给了第一次上山的同学。几个月前他还在挑颜色，这一次，他想知道别人拿着这张图能不能找到路。
+
+「成长」把同一件事的起点、转折和结果连在一起。点开每一步都能看到当时的原话。知己有时也会回来，告诉你它当时漏看了什么。
+
+<p align="center">
+  <a href="docs/media/later.png"><img src="docs/media/later.png" width="43%" alt="后来呢。起点、转折和知己对旧建议的重新判断。" /></a>
+  &nbsp;&nbsp;
+  <a href="docs/media/letter.png"><img src="docs/media/letter.png" width="43%" alt="知己来信。手电交给别人之后。" /></a>
+  <br />
+  <sub>虚构的星图故事 · 左边回看经过，右边拆开一封来信</sub>
+</p>
+
+来信没有固定日期。只有在跨月的原话里看到有意义的新变化，知己才会考虑写信。[了解「后来呢」和来信](docs/guide.md#后来呢与来信)
 
 ## 第一次打开
 

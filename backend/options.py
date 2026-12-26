@@ -53,6 +53,7 @@ class AnalysisOptions(Option):
     count: int = Field(default=3, ge=1, le=3)
     focus: Literal["均衡", "科研", "职业", "学习", "工作", "生活", "成长"] = "均衡"
     tone: Literal["自然", "直率", "温和"] = "自然"
+    letters: bool = True
     autoReport: bool = True
     outcomes: bool = True
 

@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from . import engine, thinking, voice
 from .common import connect, dump, get, put, records, scrub, stamp
-from .library import conversations, owned, visible
+from .library import conversations, owned, replaced_memories, visible
 from .options import analysis_options
 
 SCHEMA = thinking.shape(reply=thinking.STR, sources=thinking.CITES)
@@ -49,7 +49,10 @@ def related(db, refs):
     """Carry over the owner's corrections in the same discussions, not unrelated profiles."""
     topics = {r["tid"] for r in refs}
     details = []
+    replaced = replaced_memories(db, owned(db))
     for key, memo in records(db, "memory"):
+        if key in replaced:
+            continue
         if not memo.get("refs") or any(r["tid"] not in topics for r in memo["refs"]):
             continue
         feedback = get(db, "feedback:" + key, {})
@@ -81,6 +84,8 @@ def context(db, request, options):
             n = len(refmap) + 1
             refmap[n] = {**ref, "role": role}
             group = groups.setdefault(tid, len(groups) + 1)
+            if role == "user" and options.outcomes and row.get("quotes"):
+                label += " · [所选文字（非本人原话）,本人批注] " + dump(thinking.quoted_context(row))
             samples.append([n, thinking.day(row["ts"]), f"组{group} · {label}", text])
     if options.access.history and not any(ref["role"] == "user" for ref in refmap.values()):
         raise engine.ModelError("这段讨论暂时缺少可核对的本人原话。")
@@ -245,4 +250,8 @@ def remove(root, device, request):
                     and answer.get("text") == turn["text"]):
                 put(db, key, {}, device, deleted=True)
                 removed_answers += 1
+        remaining = conversations(db, owned(db))
+        for target in {t["target"] for t in rows.values()}:
+            if target not in remaining and get(db, "feedback:pin:" + target):
+                put(db, "feedback:pin:" + target, {}, device, deleted=True)
     return {"turns": len(rows), "answers": removed_answers}

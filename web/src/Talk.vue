@@ -2,6 +2,7 @@
 import { computed, ref, watch, nextTick, onMounted } from 'vue'
 import { ArrowUp, MessagesSquare, ArrowUpRight, MessageCircleDashed, Trash2 } from 'lucide-vue-next'
 import Dialog from './Dialog.vue'
+import Highlighted from './Highlighted.vue'
 import Sources from './Sources.vue'
 import { moment, type Question, type Insight, type Ref as Source, type View } from './model'
 
@@ -9,6 +10,7 @@ const props = defineProps<{
   handoff: boolean
   history: boolean
   item: Insight | Question
+  term: string
   status: View['talkStatus']
   busy: boolean
   pending: string
@@ -27,6 +29,18 @@ const feed = ref<HTMLElement>()
 const draft = ref('')
 const key = 'zhiji.draft.talk.' + props.item.id
 const turns = computed(() => props.item.talk)
+const hit = ref(0)
+const matches = computed(() => props.term ? turns.value.filter(t =>
+  [t.text,t.reply].some(text => text.toLowerCase().includes(props.term.toLowerCase()))) : [])
+async function locate(delta = 0) {
+  await nextTick()
+  if (!matches.value.length) return
+  hit.value = (hit.value + delta + matches.value.length) % matches.value.length
+  const boxes = feed.value?.querySelectorAll<HTMLElement>('.pair')
+  const index = turns.value.indexOf(matches.value[hit.value])
+  const el = boxes?.[index]
+  if (el) (el.querySelector('mark') || el).scrollIntoView({ block: 'center' })
+}
 const last = computed(() => turns.value.at(-1))
 const question = computed(() => ('prompt' in props.item ? props.item : undefined))
 const saved = computed(() => {
@@ -55,7 +69,8 @@ onMounted(() => {
     if (prior && prior.trim() !== last.value?.text) draft.value = prior
     else if (prior) sessionStorage.removeItem(key)
   } catch {}
-  if (turns.value.length || working.value) bottom()
+  if (matches.value.length) locate()
+  else if (turns.value.length || working.value) bottom()
 })
 watch(draft, (value) => {
   try {
@@ -99,10 +114,15 @@ watch(working, bottom)
           <Sources :refs="item.refs" @open="emit('jump', $event)" />
         </details>
       </div>
+      <div v-if="matches.length" class="row match-controls">
+        <span>匹配 {{ hit+1 }} / {{ matches.length }}</span>
+        <button v-if="matches.length > 1" class="text-link push" @click="locate(-1)">上一处</button>
+        <button v-if="matches.length > 1" class="text-link" @click="locate(1)">下一处</button>
+      </div>
       <div v-for="turn in turns" :key="turn.id" class="pair">
         <div class="spoken">
           <small>{{ turn.useAnswer ? '我当时的回答' : '我' }} · {{ moment(turn.ts) }}</small>
-          <p>{{ turn.text }}</p>
+          <p><Highlighted :text="turn.text" :term="term" /></p>
         </div>
         <div class="friend">
           <div class="row spread">
@@ -110,7 +130,7 @@ watch(working, bottom)
             <button class="text-link remove-turn" :disabled="busy || working"
               title="删除这一轮问答" @click="emit('remove', [turn.id])">删除本轮</button>
           </div>
-          <p>{{ turn.reply }}</p>
+          <p><Highlighted :text="turn.reply" :term="term" /></p>
           <details v-if="turn.citations.length">
             <summary>对照原话 · {{ turn.citations.length }}</summary>
             <Sources :refs="turn.citations" @open="emit('jump', $event)" />
@@ -180,6 +200,8 @@ watch(working, bottom)
   </Dialog>
 </template>
 <style>
+.match-controls { position:sticky; top:0; padding:9px 5px; background:var(--surface); font-size:13px; z-index:2; border-bottom:1px solid var(--rule); }
+.talk-feed mark { background:var(--honey); color:var(--gold); }
 .talk-dialog .open-brief { margin-left: auto; font-size: 13px; min-height: 36px; }
 .talk-dialog .open-brief ~ button:last-child { margin-left: 0; }
 .talk-dialog .remove-turn { color: var(--muted); font-size: 12px; padding: 6px 0 6px 10px; }

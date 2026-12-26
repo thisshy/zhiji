@@ -14,7 +14,20 @@ function pose(exit: boolean) {
     'perspective(960px) translate3d(0,' + (exit ? 12 : 20) + 'px,-32px) rotateX(' + (exit ? -3 : 7) + 'deg)'
   )
 }
+const viewport = window.visualViewport
+function fitKeyboard() {
+  const el = dialog.value
+  if (!el || !viewport) return
+  const keyboard = sheet.matches && viewport.scale === 1 && innerHeight - viewport.height > 95
+  el.classList.toggle('keyboard-open', keyboard)
+  if (!keyboard) return
+  el.style.setProperty('--usable', viewport.height + 'px')
+  el.style.setProperty('--keyboard', Math.max(0, innerHeight - viewport.height - viewport.offsetTop) + 'px')
+}
 onMounted(() => {
+  fitKeyboard()
+  viewport?.addEventListener('resize', fitKeyboard)
+  viewport?.addEventListener('scroll', fitKeyboard)
   const el = dialog.value
   if (!el) return
   el.showModal()
@@ -48,7 +61,11 @@ async function request(kind: 'return' | 'close') {
     else emit('close')
   }
 }
-onBeforeUnmount(() => dialog.value?.close())
+onBeforeUnmount(() => {
+  viewport?.removeEventListener('resize', fitKeyboard)
+  viewport?.removeEventListener('scroll', fitKeyboard)
+  dialog.value?.close()
+})
 </script>
 <template>
   <dialog
@@ -73,3 +90,15 @@ onBeforeUnmount(() => dialog.value?.close())
     </div>
   </dialog>
 </template>
+
+<style>
+@media(max-width:760px){
+ dialog.keyboard-open[open] { bottom:var(--keyboard); margin-top:auto; }
+ dialog.keyboard-open .inside { max-height: calc(var(--usable) - 6px); }
+ dialog.keyboard-open .talk-editor { padding-bottom:6px; }
+ dialog.keyboard-open .editor-foot { display:none; }
+ dialog.keyboard-open textarea { font-size:16px; }
+ .actions:has(button) { flex-wrap:wrap; }
+ .growth .entry-row,.growth .path-head { touch-action:manipulation; }
+}
+</style>

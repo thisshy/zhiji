@@ -148,13 +148,26 @@ _DIRECTIVE = re.compile(
 )
 
 
+class _Reply(str):
+    """Carry the selected words separately, preserving message text and its stable ID."""
+
+    def __new__(cls, value, quotes):
+        item = super().__new__(cls, value)
+        item.quotes = quotes
+        return item
+
+
+def _reply(value, quotes):
+    return _Reply(value, quotes) if value and quotes else value
+
+
 def _request(text):
     """Keep user-authored annotations, omitting IDE paths and quoted model responses."""
     parts = _REQUEST.split(text, maxsplit=1)
     context, request = parts[0], parts[-1].strip() if len(parts) == 2 else ""
     if request.startswith((_INTERNAL, "【知己 · ")):
         return _INTERNAL
-    notes = []
+    notes, quotes = [], []
     if "# Response annotations:" in context or "# Selected text:" in context:
         for line in context.splitlines():
             if not line.startswith(("[{", "{")):
@@ -165,13 +178,16 @@ def _request(text):
                 continue
             for item in data if isinstance(data, list) else [data]:
                 if isinstance(item, dict) and isinstance(item.get("annotation"), str):
-                    notes.append(item["annotation"].strip())
+                    note = item["annotation"].strip()
+                    notes.append(note)
+                    if note and "# Response annotations:" in context and isinstance(item.get("text"), str):
+                        quotes.append((item["text"], note))
     if "# Diff comments:" in context:
         notes.extend(
             note.strip()
             for note in re.findall(r"^Comment:[ \t]*(.*?)(?=\n## |\Z)", context, re.M | re.S)
         )
-    return "\n".join(filter(None, [*notes, request]))
+    return _reply("\n".join(filter(None, [*notes, request])), quotes)
 
 
 def _clean_user(text):
@@ -203,7 +219,11 @@ def _clean_user(text):
     if text.startswith("<send_user_message_question_reply"):
         try:
             replies = json.loads(text.partition(">")[2].rpartition("<")[0])
-            return "\n".join(r["answer"] for r in replies if isinstance(r.get("answer"), str))
+            pairs = [
+                (r.get("question"), r["answer"]) for r in replies
+                if isinstance(r, dict) and isinstance(r.get("answer"), str)
+            ]
+            return _reply("\n".join(a for _, a in pairs), [(q, a) for q, a in pairs if isinstance(q, str)])
         except (ValueError, TypeError, AttributeError):
             return ""
     return text
@@ -244,7 +264,9 @@ def _content(parts, role):
         if text:
             chunks.append(text)
     # An attachment-only user turn can still have a visible answer.
-    return "\n".join(chunks) if chunks or media else None
+    if not chunks and not media:
+        return None
+    return _reply("\n".join(chunks), [q for v in chunks for q in getattr(v, "quotes", [])])
 
 
 def _items(db, key):
@@ -389,6 +411,7 @@ def _visible(key, entries, voice, created):
                 "role": role,
                 "text": text,
                 "ts": ts or created,
+                **({"quotes": text.quotes} if getattr(text, "quotes", None) else {}),
             }
         )
     return result
@@ -415,7 +438,7 @@ def iter_threads(home: Path, known: dict[str, str] | None = None) -> Iterator[di
             offset = (rev or {}).get("next_rollout_byte_offset") or 0
             tail = path and (not rev or 0 < offset < size)
             fingerprint = _digest(
-                2, meta, rev, voice.get(key), archived, (size, mtime) if tail else None
+                3, meta, rev, voice.get(key), archived, (size, mtime) if tail else None
             )
             if known.get(key) == fingerprint:
                 continue

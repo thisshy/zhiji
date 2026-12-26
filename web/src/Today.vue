@@ -29,6 +29,7 @@ import { label, type View, type Item, type Question, type Insight } from './mode
 import { answerText, discard, editAnswer, hasDraft } from './drafts'
 import { insightIcon, accent } from './insights'
 import Landscape from './Landscape.vue'
+import Mailbox from './Mailbox.vue'
 
 const props = defineProps<{ state: View; date: string; busy: boolean; analyzing: boolean; hour: number }>()
 const emit = defineEmits<{
@@ -36,6 +37,8 @@ const emit = defineEmits<{
   calendar: []
   all: []
   memory: []
+  letter: [id: string]
+  journeys: []
   sources: []
   analyze: []
   question: [q: Question]
@@ -63,6 +66,8 @@ const recentTalk = computed(
       .filter((x) => x.talk.length && x.date <= props.date)
       .sort((a, b) => b.talk.at(-1)!.ts - a.talk.at(-1)!.ts)[0],
 )
+const unread = computed(() => props.state.letters.filter(v => !v.read).slice(0,1))
+const quietSide = computed(() => !question.value && (!props.state.analysisOptions.access.ownMemory || !pending.value.length))
 const pending = computed(() => props.state.memories.filter((i) => !i.feedback.vote))
 const dateText = computed(() => label(props.date || props.state.today, true))
 const weekday = computed(
@@ -159,7 +164,9 @@ const { card, rotate, swipe } = useDeck(
     >
       <CircleHelp />{{ state.lastAnalysis.message }}
     </div>
-    <div class="today-grid">
+    <Mailbox v-if="current && unread.length" home :letters="unread"
+      :enabled="state.analysisOptions.letters" @read="emit('letter', $event)" />
+    <div class="today-grid" :class="{ focused: quietSide && articles.length === 1 }">
       <div class="left-col">
         <div class="deck" :class="{ stacked: articles.length > 1, deep: articles.length > 2 }" v-fold="date">
           <article
@@ -259,7 +266,7 @@ const { card, rotate, swipe } = useDeck(
           {{ day.sampleCount }} 条片段<ChevronRight :size="14" />
         </button>
       </div>
-      <aside>
+      <aside v-if="!quietSide || articles.length !== 1 || recentTalk">
         <article
           class="panel daily"
           v-fold="question?.id"
@@ -267,7 +274,7 @@ const { card, rotate, swipe } = useDeck(
         >
           <header class="row">
             <span class="q-icon"><Feather :size="20" /></span>
-            <h2>{{ question ? (current ? '想听听你的看法' : '那天想问你') : '接着上次聊' }}</h2>
+            <h2>{{ question ? (current ? '想听听你的看法' : '那天想问你') : recentTalk ? '接着上次聊' : '后来呢' }}</h2>
             <button
               v-if="question"
               class="icon-btn push"
@@ -344,9 +351,12 @@ const { card, rotate, swipe } = useDeck(
               接着聊 <ArrowRight :size="15" />
             </button>
           </template>
-          <p v-else class="muted">今天没有要追问的。有哪条洞察你不认同，点开就能跟我聊。</p>
+          <template v-else>
+            <p class="muted">想看看以前提过的事情，后来怎么样了吗？</p>
+            <button class="text-link" @click="emit('journeys')">看看后来 <ArrowRight :size="16" /></button>
+          </template>
         </article>
-        <section v-if="state.analysisOptions.access.ownMemory" class="panel notes">
+        <section v-if="state.analysisOptions.access.ownMemory && (!quietSide || articles.length !== 1)" class="panel notes">
           <div class="row spread">
             <h2>记忆确认</h2>
             <button class="text-link" @click="emit('memory')">
@@ -365,6 +375,13 @@ const { card, rotate, swipe } = useDeck(
 </template>
 
 <style scoped>
+@media(min-width: 761px) {
+  .today-grid.focused { grid-template-columns: 1fr; }
+  .focused .hero { min-height: clamp(375px, 49vh, 510px); }
+  .focused .hero-content { padding: clamp(30px, 4vw, 56px); width: min(72%, 730px); }
+  .focused .hero h2 { font-size: clamp(26px, 3vw, 38px); }
+  .focused .hero p { font-size: 17px; line-height: 2; }
+}
 .hero-chat {
   background: #fffaf0cc;
   color: #175343;

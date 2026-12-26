@@ -160,6 +160,10 @@ function save() {
           <option v-for="n in 3" :key="n" :value="n">{{ n }} 条</option>
         </select>
       </label>
+      <label class="setting split">
+        <span>偶尔来信<small>有跨越两个月的变化才考虑写信。随每日分析一起完成，不单独调用模型。</small></span>
+        <input v-model="options.letters" type="checkbox" class="switch" aria-label="偶尔来信" />
+      </label>
       <h3 class="row"><SlidersHorizontal :size="16" />洞察和回顾</h3>
       <label class="setting split"
         ><span

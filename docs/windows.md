@@ -59,7 +59,7 @@ npm.cmd run build --prefix web
 | `mobile_host`、`mobile_peer` | 可选。本机和指定手机各自的 Tailscale IPv4。固定网址使用本机地址和端口 18418 |
 | `peer_url` | 可留空。仅用于在手机浏览器切换到另一台电脑 |
 
-如果习惯按项目自动归类，在安装根目录（与 config.json 同级）添加可选的 profile.json。规则留在当前电脑。以下示例中的称呼和项目均为虚构内容。
+在「我的 → 对话与归属 → 归属规则」里可直接设置分类。也可在安装根目录（与 config.json 同级）添加可选的 profile.json。规则留在当前电脑。以下示例中的称呼和项目均为虚构内容。
 
 ~~~json
 {

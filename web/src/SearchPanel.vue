@@ -30,7 +30,7 @@ const emit = defineEmits<{
   close: []
   fail: [error: unknown]
   jump: [target: Thread | Hit, term: string]
-  detail: [type: RecordType, id: string]
+  detail: [type: RecordType, id: string, term: string]
   destination: [to: 'calendar' | 'saved' | 'history']
 }>()
 const options = { all: '全部', user: '我说的', assistant: 'Codex 回复', journal: '知己记录', trail: '时间线' }
@@ -252,7 +252,7 @@ onMounted(async () => {
             :key="m.type + m.id"
             data-result
             class="result"
-            @click="emit('detail', m.type, m.id)"
+            @click="emit('detail', m.type, m.id, term)"
           >
             <small>{{ m.caption }}</small>
             <div class="row">

@@ -245,6 +245,7 @@ onBeforeUnmount(() => {
             </button>
           </div>
           <p>
+            <span v-for="(pair, n) in m.quotes" :key="n" class="source-quote">当时选中 · {{ pair[0] }}<br />我的回应 · {{ pair[1] }}</span>
             <Highlighted v-if="highlight" :text="m.text" :term="highlight" /><template v-else>{{
               m.text
             }}</template>
@@ -353,4 +354,8 @@ onBeforeUnmount(() => {
     display: none;
   }
 }
+</style>
+
+<style scoped>
+.source-quote { display:block; padding:8px 12px; border-left:2px solid var(--teal); font-size:13px; color:var(--muted); margin-bottom:9px; }
 </style>

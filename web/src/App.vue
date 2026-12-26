@@ -32,7 +32,7 @@ import {
   Moon,
   MessagesSquare,
 } from 'lucide-vue-next'
-import { api, AccessDenied, stamp, moment, label, num } from './model'
+import { api, AccessDenied, stamp, moment, label, num, progressNames, type Progress } from './model'
 import type { View, Insight, Item, Question, Page, Thread, Ref, Feedback, Profile, Catalog } from './model'
 import { theme, themes, setTheme, dark } from './appearance'
 import { answerText, editAnswer, clearDrafts, discard, hasDraft } from './drafts'
@@ -53,10 +53,15 @@ import TemporaryTalk from './TemporaryTalk.vue'
 import TalkHistory from './TalkHistory.vue'
 import Reader from './Reader.vue'
 import Calendar from './Calendar.vue'
+import Later from './Later.vue'
+import Mailbox from './Mailbox.vue'
+import LetterPaper from './LetterPaper.vue'
+import Rules from './Rules.vue'
 import SearchPanel from './SearchPanel.vue'
 
 type Panel =
   | ''
+  | 'letter'
   | 'link'
   | 'codex'
   | 'insight'
@@ -77,6 +82,7 @@ const nav = [
 const panelNames: Record<Panel, string> = {
   '': '',
   link: '手机访问',
+  letter: '知己来信',
   codex: '在 Codex 中继续',
   insight: '洞察详情',
   memory: '长期记忆',
@@ -128,10 +134,11 @@ const feedbackText = ref(''),
   isAnalyzing = ref(false)
 const tab = ref('全部'),
   find = ref(''),
-  timeline = ref('日历'),
+  timeline = ref('后来呢'),
   calendarDate = ref(''),
   asOf = ref(''),
   dateMode = ref('月度')
+const reassignment = ref<keyof typeof owners | ''>('')
 const profiles = ref<Thread[]>([]),
   ownership = ref<keyof typeof owners>('mine'),
   picks = ref<string[]>([])
@@ -145,9 +152,10 @@ const removing = ref<string[]>([])
 const eraseAnswers = ref(false)
 const deleteError = ref('')
 const discussionId = ref('')
+const discussionTerm = ref('')
 const subjects = computed(() => [...(s.value?.insights || []), ...(s.value?.questions || [])])
 const discussed = computed(() =>
-  subjects.value.filter((item) => item.talk.length).sort((a, b) => b.talk.at(-1)!.ts - a.talk.at(-1)!.ts),
+  subjects.value.filter((item) => item.talk.length).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.talk.at(-1)!.ts - a.talk.at(-1)!.ts),
 )
 const currentTopic = computed(() => subjects.value.find((t) => t.id === discussionId.value))
 const selectedTopics = computed(() => {
@@ -194,7 +202,8 @@ async function removeTurns() {
 }
 const pendingTurn = ref<{ id: string; text: string }>()
 const starting = ref(false)
-function discuss(id: string) {
+function discuss(id: string, term = '') {
+  discussionTerm.value = term
   toast.value = ''
   discussionId.value = id
 }
@@ -257,6 +266,21 @@ const currentItem = computed(
     [...(s.value?.insights || []), ...(s.value?.memories || [])].find((v) => v.id === selected.value) as
       Insight | undefined,
 )
+const openedLetter = computed(() => s.value?.letters.find(v => v.id === selected.value))
+const growthTabs = ['后来呢', '来信', '我的变化', '聊过', '日历', '回顾', '记忆', '回答', '反馈']
+const earlierMemories = computed(() => s.value?.memories.filter(m => currentItem.value &&
+  m.id !== currentItem.value.id && m.feedback.vote === 'agree' && m.ts <= currentItem.value.ts &&
+  (!m.replacedBy || m.replacedBy === currentItem.value.id)) || [])
+function letter(id: string) {
+  open('letter', id)
+  if (!openedLetter.value?.read) {
+    api('letter/read', { id, enabled: true }).then(() => refresh()).catch(fail)
+  }
+}
+function changeProgress(item: Item, status: Progress) {
+  const next = item.feedback.status === status ? '' : status
+  mark(item, { status: next }, next === 'later' ? '七天内不再提醒' : next ? progressNames[next] : '已恢复提醒')
+}
 const openedReport = computed(() => s.value?.reports.find((r) => r.id === selected.value))
 const currentQuestion = computed(() => s.value?.questions.find((q) => q.id === selected.value))
 const filtered = computed(
@@ -291,7 +315,7 @@ function openFinder(value = '') {
   finder.value = true
 }
 function shortcuts(e: KeyboardEvent) {
-  if (e.isComposing || e.altKey || !s.value || modal.value || target.value || currentTopic.value) return
+  if (e.isComposing || e.altKey || !s.value || modal.value || target.value || currentTopic.value || temporaryTopic.value !== null || removing.value.length) return
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault()
     if (finder.value) finder.value = false
@@ -336,6 +360,7 @@ function denyAccess() {
   target.value = undefined
   discussionId.value = ''
   pendingTurn.value = undefined
+  reassignment.value = ''
   temporaryTopic.value = null
   removing.value = []
   ++modelRequest
@@ -389,9 +414,9 @@ function goto(p: Page) {
   window.scrollTo({ top: 0, behavior: 'instant' })
   document.title = '知己 · ' + nav.find((n) => n.id === p)?.title
 }
-function open(t: Panel | 'talk', id = '') {
+function open(t: Panel | 'talk', id = '', term = '') {
   if (t === 'talk') {
-    discuss(id)
+    discuss(id, term)
     return
   }
   toast.value = ''
@@ -433,9 +458,11 @@ watch(ownership, () => {
 })
 async function refresh(poll = false) {
   const n = ++refreshSeq
+  const controller = new AbortController()
+  const timer = window.setTimeout(() => controller.abort(), 9000)
   try {
     const old = s.value,
-      v = await api<View & { unchanged?: boolean }>('state' + (poll && old?.rev ? '?since=' + old.rev : ''))
+      v = await api<View & { unchanged?: boolean }>('state' + (poll && old?.rev ? '?since=' + old.rev : ''), undefined, controller.signal)
     if (n !== refreshSeq) return
     error.value = ''
     if (v.unchanged) return
@@ -464,6 +491,7 @@ async function refresh(poll = false) {
     if (
       ((modal.value === 'insight' || modal.value === 'memory') && !currentItem.value) ||
       (modal.value === 'report' && !openedReport.value) ||
+      (modal.value === 'letter' && !openedLetter.value) ||
       (modal.value === 'question' && !currentQuestion.value)
     )
       close()
@@ -489,8 +517,10 @@ async function refresh(poll = false) {
   } catch (e) {
     if (e instanceof AccessDenied) {
       denyAccess()
-    } else error.value = '还没有连上知己。请确认电脑已开机，手机已连接 Tailscale。'
-  }
+    } else error.value = !navigator.onLine ? '当前网络已断开，联网后会自动重试。'
+      : s.value?.mobile || location.hostname.startsWith('100.') ? '暂时连不上电脑。请确认电脑在线、知己仍在后台，手机已连接 Tailscale。'
+      : '本机服务暂时没有响应，正在重试。'
+  } finally { window.clearTimeout(timer) }
 }
 async function submit(path: string, data: unknown, done?: () => void, message = '') {
   if (busy.value) return
@@ -549,7 +579,7 @@ function mark(item: Item, changes: Partial<Feedback>, message = '', after?: () =
   const f = { ...item.feedback, ...changes }
   submit(
     'feedback',
-    { id: item.id, vote: f.vote || '', star: !!f.star, note: f.note || '' },
+    { id: item.id, vote: f.vote || '', star: !!f.star, note: f.note || '', status: changes.status, replaces: changes.replaces },
     () => {
       editNote.value = false
       after?.()
@@ -567,6 +597,7 @@ async function loadThreads() {
 }
 async function assign(owner: keyof typeof owners) {
   if (!picks.value.length) return
+  reassignment.value = ''
   await submit(
     'identity',
     { ids: picks.value, owner },
@@ -627,6 +658,7 @@ watch(() => Object.keys(s.value?.running || {}).length, refreshLoop)
 function regain() {
   if (!document.hidden) refresh(true)
 }
+function offline() { error.value = '当前网络已断开，联网后会自动重试。' }
 function openPhoneLink() {
   if (location.hash !== '#link' || !s.value || s.value.mobile) return
   history.replaceState(null, '', location.pathname)
@@ -645,6 +677,7 @@ onMounted(async () => {
   document.addEventListener('visibilitychange', regain)
   document.addEventListener('keydown', shortcuts)
   window.addEventListener('online', regain)
+  window.addEventListener('offline', offline)
 })
 onUnmounted(() => {
   clearTimeout(refreshTimer)
@@ -652,6 +685,7 @@ onUnmounted(() => {
   clearInterval(clock)
   document.removeEventListener('keydown', shortcuts)
   window.removeEventListener('online', regain)
+  window.removeEventListener('offline', offline)
   window.removeEventListener('hashchange', openPhoneLink)
   document.removeEventListener('visibilitychange', regain)
 })
@@ -709,6 +743,8 @@ onUnmounted(() => {
         @calendar="openCalendar(actualDay)"
         @all="openInsights()"
         @memory="openMemories"
+        @letter="letter"
+        @journeys="goto('growth'); timeline = '后来呢'"
         @analyze="s.analysisOptions.access.history ? open('confirm') : open('settings', '记忆与权限')"
         @question="open('question', $event.id)"
         @open="record"
@@ -747,7 +783,7 @@ onUnmounted(() => {
           <article v-for="i in filtered" :key="i.id" class="panel list-card">
             <div class="row">
               <span class="sign" :class="accent(i)"><component :is="insightIcon(i)" :size="20" /></span
-              ><span class="sub">{{ i.area }} · {{ i.kind }}</span>
+              ><span class="sub">{{ i.area }} · {{ i.kind }}{{ i.feedback.status ? " · " + progressNames[i.feedback.status] : "" }}</span>
               <button
                 :aria-label="i.feedback.star ? '取消收藏' : '收藏'"
                 :class="{ saved: i.feedback.star }"
@@ -794,15 +830,19 @@ onUnmounted(() => {
         </div>
         <div class="tabs" v-liquid>
           <button
-            v-for="t in ['日历', '聊过', '回顾', '记忆', '回答', '反馈']"
+            v-for="t in growthTabs"
             :key="t"
             :aria-pressed="timeline === t"
             :class="{ active: timeline === t }"
-            @click="timeline = t"
+            @click="timeline = t; ($event.currentTarget as HTMLElement).scrollIntoView({ block:'nearest',inline:'nearest' })"
           >
-            {{ t }}
+            {{ t }}<span v-if="t === '来信' && s.letters.some(x => !x.read)" class="mail-dot" aria-label="未读"></span>
           </button>
         </div>
+        <Later v-if="timeline === '后来呢' || timeline === '我的变化'" :view="s" :changes="timeline === '我的变化'"
+          @jump="jump" @inspect="open('insight', $event)" @fail="fail" />
+        <Mailbox v-if="timeline === '来信'" :letters="s.letters"
+          :enabled="s.analysisOptions.letters && s.analysisOptions.access.history" @read="letter" />
         <Calendar
           v-if="timeline === '日历'"
           :state="s"
@@ -848,7 +888,7 @@ onUnmounted(() => {
           <button class="panel entry-row" v-for="i in s.memories" :key="i.id" @click="record(i)">
             <div class="row">
               <span class="tag">{{
-                i.feedback.vote === 'agree' ? '已确认' : i.feedback.vote === 'disagree' ? '已否认' : '待确认'
+                i.replacedBy ? '已被取代' : i.feedback.vote === 'agree' ? '已确认' : i.feedback.vote === 'disagree' ? '已否认' : '待确认'
               }}</span><span class="sub">{{ label(i.date, true) }}</span
               ><ChevronRight class="push" />
             </div>
@@ -858,7 +898,8 @@ onUnmounted(() => {
           <p v-if="!s.memories.length" class="panel empty">出现新的长期目标或明确偏好时，知己会请你确认。</p>
         </div>
         <TalkHistory v-if="timeline === '聊过'" :topics="discussed"
-          @open="discuss" @temporary="temporaryTopic = ''" @remove="confirmRemoval" />
+          @open="discuss" @temporary="temporaryTopic = ''" @remove="confirmRemoval"
+          @pin="(id, enabled) => submit('talk/pin', { id, enabled })" />
         <div v-if="timeline === '回答'" class="entries">
           <button
             class="panel entry-row"
@@ -1086,6 +1127,7 @@ onUnmounted(() => {
       @close="close"
       @return="close"
     >
+      <LetterPaper v-if="modal === 'letter' && openedLetter" :letter="openedLetter" :name="name" @jump="jump" />
       <template v-if="(modal === 'insight' || modal === 'memory') && currentItem">
         <div class="row">
           <span class="tag">{{ currentItem.area }}</span><span class="sub"
@@ -1107,14 +1149,44 @@ onUnmounted(() => {
         <template v-if="modal === 'insight'">
           <p v-if="currentItem.reason" class="detail follow-paragraph">{{ currentItem.reason }}</p>
           <p v-if="currentItem.action" class="detail follow-paragraph">{{ currentItem.action }}</p>
+          <div class="row wrap follow-controls">
+            <button v-for="(text,k) in progressNames" :key="k" class="chip"
+              :class="{ picked: currentItem.feedback.status === k }" :disabled="busy"
+              :aria-pressed="currentItem.feedback.status === k" @click="changeProgress(currentItem,k)">
+              {{ text }}
+            </button>
+          </div>
+          <small v-if="currentItem.feedback.status" class="muted">
+            {{ currentItem.feedback.status === 'later' ? '暂缓到 ' + moment(currentItem.feedback.until,true) + '。' : '已停止重复提醒。' }}再点一次恢复。
+          </small>
           <button class="solid join-talk" @click="discuss(currentItem.id)">
             <MessagesSquare :size="16" />{{ currentItem.talk.length ? '接着聊' : '和知己聊聊' }}
           </button>
         </template>
-        <p v-else class="muted">确认后写入个人记忆，并在后续分析时参考。若有偏差，可以更正后再确认。</p>
+        <div v-else class="memory-path">
+          <small class="muted">最初形成于 {{ moment(currentItem.ts, true) }}</small>
+          <p v-for="(change, i) in currentItem.feedback.changes" :key="i">
+            <small class="muted">{{ moment(change.ts, true) }} · {{ change.vote === 'agree' ? '已确认' : change.vote === 'disagree' ? '已否认' : '已撤回确认' }}</small>
+            {{ change.text }}
+          </p>
+          <button v-if="currentItem.replacedBy" class="text-link" @click="open('memory',currentItem.replacedBy)">
+            这条记忆已停用，查看新记忆 <ArrowUpRight :size="15" />
+          </button>
+          <template v-else-if="currentItem.feedback.vote === 'agree' && earlierMemories.length">
+            <label>替代哪条旧记忆
+              <select :disabled="busy" :value="currentItem.feedback.replaces || ''"
+                @change="mark(currentItem, {replaces: ($event.target as HTMLSelectElement).value}, '已更新记忆关系')">
+                <option value="">不替代</option>
+                <option v-for="old in earlierMemories" :key="old.id" :value="old.id">{{ old.title }}</option>
+              </select>
+            </label>
+            <button class="text-link" v-if="currentItem.feedback.replaces" @click="open('memory',currentItem.feedback.replaces)">查看被替代的记忆 <ArrowUpRight :size="15" /></button>
+          </template>
+          <small v-if="!s.analysisOptions.access.ownMemory" class="muted">当前已暂停使用知己的长期记忆。</small>
+        </div>
         <h3 class="section-label">对话依据 <span class="sub">· 点击查看前后文</span></h3>
         <Sources :refs="currentItem.refs" @open="jump" />
-        <div class="response">
+        <div class="response" v-if="!currentItem.replacedBy">
           <div class="row wrap">
             <button
               class="chip"
@@ -1376,6 +1448,9 @@ onUnmounted(() => {
             {{ desc }} {{ profiles.filter((x) => x.owner === t).length }}
           </button>
         </div>
+        <Rules :mobile="s.mobile" :threads="profiles" :pending="ownership === 'unknown'"
+          @fail="fail" @saved="notify('本机规则已保存，已收录的记录未改变')"
+          @pick="ids => { query = ''; picks = ids }" />
         <label class="search"
           ><Search :size="17" /><input
             v-model="query"
@@ -1397,7 +1472,7 @@ onUnmounted(() => {
         <div v-if="picks.length" class="actions row wrap">
           <button class="plain" @click="picks = []">取消 {{ picks.length }} 项</button>
           <template v-for="(desc, t) in owners" :key="t"
-            ><button v-if="t !== ownership" class="chip" :disabled="busy" @click="assign(t)">
+            ><button v-if="t !== ownership" class="chip" :disabled="busy" @click="reassignment = t">
               移至{{ desc }}
             </button></template
           >
@@ -1435,6 +1510,7 @@ onUnmounted(() => {
       v-if="currentTopic"
       :key="currentTopic.id"
       :item="currentTopic"
+      :term="discussionTerm"
       :history="s.analysisOptions.access.history"
       :handoff="!s.mobile && s.analysisOptions.access.actions"
       @handover="codexOpen($event)"
@@ -1466,6 +1542,13 @@ onUnmounted(() => {
         <button class="solid remove-yes" :disabled="busy" @click="removeTurns">{{ busy ? '删除中…' : '确认删除' }}</button>
       </div>
     </Dialog>
+    <Dialog v-if="reassignment" title="确认归属" @close="reassignment = ''">
+      <h3>将选中的 {{ picks.length }} 个对话移至「{{ owners[reassignment] }}」？</h3>
+      <p class="muted">{{ reassignment === 'mine' ? '确认后，本机可用的本人对话会参与检索和分析。' :
+        ownership === 'mine' ? '将撤下关联的洞察、回答、讨论、记忆、进展和来信。移回后不能自动恢复这些记录。' : '不会将所选对话用于分析。' }}</p>
+      <div class="actions"><button class="border-btn" @click="reassignment = ''">取消</button>
+        <button class="solid" :disabled="busy" @click="assign(reassignment)">确认移动</button></div>
+    </Dialog>
     <Reader
       v-if="target"
       :target="target"
@@ -1487,6 +1570,12 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.mail-dot { width: 6px; height: 6px; background:var(--sun); border-radius:50%; }
+.follow-controls { margin: 18px 0 7px; }
+.memory-path { display:grid; gap:12px; margin-top:14px; }
+.memory-path p { border-left:2px solid var(--tint-deep); padding:4px 14px; }
+.memory-path small { display:block; }
+.memory-path select { width:100%; margin-top:7px; }
 .follow-paragraph {
   margin-top: 13px;
 }

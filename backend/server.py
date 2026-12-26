@@ -18,7 +18,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import __version__, dialogue, engine, snapshot, thinking
+from . import __version__, continuity, dialogue, engine, ownership, snapshot, thinking
 from .common import DEFAULTS, PORT, REMOTE, connect, get, local, put, set_local, stamp, web_dir
 from .library import (
     activity,
@@ -26,6 +26,8 @@ from .library import (
     find_in_thread,
     inventory,
     message_page,
+    conversations,
+    replaced_memories,
     owned,
     trail,
     visible,
@@ -70,6 +72,15 @@ class Feedback(Content):
     star: bool = False
     vote: Literal["agree", "disagree", "later", ""] = ""
     note: str = Field(default="", max_length=1200)
+
+
+    status: Literal["", "done", "mute", "later"] | None = None
+    replaces: str | None = Field(default=None, max_length=180)
+
+
+class Flag(Content):
+    id: str = Field(max_length=180)
+    enabled: bool
 
 
 class Answer(Content):
@@ -254,15 +265,91 @@ def create_app(worker, *, mobile=False):
         if not data.id.startswith(("insight:", "memory:")):
             raise HTTPException(400, "无效记录")
         with connect(root) as db:
+            db.execute("BEGIN IMMEDIATE")
             row = get(db, data.id)
-            if not row or not visible(row, owned(db)):
+            threads = owned(db)
+            if not row or not visible(row, threads):
                 raise HTTPException(404, "找不到此记录")
-            item = data.model_dump()
-            item["ts"] = stamp()
+            old = get(db, "feedback:" + data.id, {})
+            item = {**old, **data.model_dump(exclude_none=True), "ts": stamp()}
+            if data.id.startswith("insight:"):
+                if data.replaces is not None:
+                    raise HTTPException(400, "只能替换记忆")
+                if data.status is not None and (data.status != old.get("status")
+                        or (data.status == "later" and old.get("until", 0) <= stamp())):
+                    item["statusAt"] = stamp()
+                    item["until"] = stamp() + 7 * 86400 if data.status == "later" else 0
+            else:
+                if data.status is not None:
+                    raise HTTPException(400, "进度仅用于洞察")
+                if data.vote != "agree":
+                    item["replaces"] = ""
+                parent = item.get("replaces")
+                if parent:
+                    other = get(db, parent)
+                    superseded = replaced_memories(db, threads)
+                    if (not parent.startswith("memory:") or not other or not visible(other, threads)
+                            or parent == data.id or other["ts"] > row["ts"]
+                            or data.id in superseded or superseded.get(parent, data.id) != data.id
+                            or get(db, "feedback:" + parent, {}).get("vote") != "agree"):
+                        raise HTTPException(409, "请选一条更早、仍然生效的已确认记忆。")
+                if (old.get("vote", ""), old.get("note", ""), old.get("replaces", "")) != (
+                    data.vote, data.note, item.get("replaces", "")
+                ):
+                    changes = list(old.get("changes", []))
+                    if not changes and (old.get("note") or old.get("vote")):
+                        changes.append(dict(ts=old.get("ts", row["ts"]), vote=old.get("vote", ""), text=old.get("note", "")))
+                    changes.append(dict(ts=item["ts"], vote=data.vote, text=data.note))
+                    item["changes"] = changes
             put(db, "feedback:" + data.id, item, worker.device)
         if data.id.startswith("memory:"):
             snapshot.publish_files(root)
         return {"ok": True}
+
+    @app.get("/api/journeys")
+    def journeys():
+        with connect(root) as db:
+            db.execute("BEGIN")
+            return continuity.journeys(db, analysis_options(db).access.history)
+
+    @app.post("/api/letter/read")
+    def mark_letter(data: Flag):
+        with connect(root) as db:
+            db.execute("BEGIN IMMEDIATE")
+            item = get(db, data.id)
+            if not data.id.startswith(continuity.LETTER) or not item or not visible(item, owned(db)):
+                raise HTTPException(404, "这封信已撤下")
+            put(db, "feedback:read:" + data.id, {"refs": item["refs"]}, worker.device, not data.enabled)
+        return {"ok": True}
+
+    @app.post("/api/talk/pin")
+    def pin(data: Flag):
+        with connect(root) as db:
+            db.execute("BEGIN IMMEDIATE")
+            topic = get(db, data.id)
+            if not topic or data.id not in conversations(db, owned(db)):
+                raise HTTPException(404, "没有找到这段聊天")
+            put(db, "feedback:pin:" + data.id, {"refs": topic["refs"]}, worker.device, not data.enabled)
+        return {"ok": True}
+
+    @app.get("/api/rules")
+    def rules():
+        if mobile:
+            raise HTTPException(403, "请在电脑上查看归属规则。")
+        return ownership.current(root)
+
+    @app.post("/api/rules")
+    def update_rules(data: ownership.Rules):
+        if mobile:
+            raise HTTPException(403, "请在电脑上修改归属规则。")
+        try:
+            return ownership.save(worker, data)
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from None
+
+    @app.get("/api/suggestions")
+    def suggestions():
+        return ownership.suggestions(worker)
 
     @app.post("/api/talk/temporary")
     def temporary_chat(data: dialogue.TemporaryRequest):
@@ -353,7 +440,8 @@ def create_app(worker, *, mobile=False):
                     continue
                 body = " ".join(msg["text"].split())
                 result[key] = dict(
-                    role=msg["role"], text=body[:150] + ("…" if len(body) > 150 else "")
+                    role=msg["role"], text=body[:150] + ("…" if len(body) > 150 else ""),
+                    **({"quotes": msg["quotes"]} if msg.get("quotes") else {}),
                 )
         return result
 

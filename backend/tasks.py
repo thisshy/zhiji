@@ -30,6 +30,7 @@ class Worker:
         self._lock = threading.Lock()
         self._index = threading.Lock()
         self._indexed = None
+        self._documents_version = None
         self.notify = lambda message: None
         self.scheduler = BackgroundScheduler(timezone="Asia/Shanghai", daemon=True)
         init_db(root)
@@ -81,11 +82,21 @@ class Worker:
             with connect(self.root) as db:
                 db.execute("BEGIN")
                 version = self._version(db)
-                docs = facts(db)
+                # Stars, new discussions and read receipts do not change the text index.
+                docs_version = db.execute(
+                    "SELECT max(seq) FROM replica WHERE kind IN ('thread','message','identity')"
+                ).fetchone()[0]
+                unchanged = docs_version == self._documents_version and self._indexed is not None
+                if not unchanged:
+                    docs = facts(db)
             snapshot.publish_files(self.root)
+            if unchanged:
+                self._indexed = version
+                return
             self.search.prune({d["id"] for d in docs})
             self.search.index(docs, embed=embed)
             # A warm restart with all embeddings present needs only one pass over the history.
+            self._documents_version = docs_version
             self._indexed = version if embed or not self.search.has_unembedded() else None
 
     def refresh(self):

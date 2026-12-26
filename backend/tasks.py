@@ -26,6 +26,7 @@ class Worker:
         self.device = self.cfg["device"]
         self.running = {}
         self.talk_status = {}
+        self.temporary_lock = threading.Lock()
         self._lock = threading.Lock()
         self._index = threading.Lock()
         self._indexed = None
@@ -120,8 +121,6 @@ class Worker:
             done = get(db, "reflection:" + today)
             history_enabled = analysis_options(db).access.history
 
-        if not (self.root / "backup" / f"zhiji-{today}.zip").is_file():
-            self.queue("backup", snapshot.backup, self.root)
         if version != self._indexed:
             self.queue("index", self.index)
         if (

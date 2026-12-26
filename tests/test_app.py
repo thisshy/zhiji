@@ -320,6 +320,15 @@ class ServiceTest(unittest.TestCase):
         with connect(self.root) as db:
             self.assertEqual(self.w._indexed, self.w._version(db))
 
+    def test_only_explicit_backup_creates_files(self):
+        folder = self.root / "backup"
+        previous = folder / f"zhiji-{date.today().isoformat()}.zip"
+        previous.write_bytes(b"previous")
+        snapshot.backup(self.root)
+        snapshot.backup(self.root)
+        self.assertEqual(previous.read_bytes(), b"previous")
+        self.assertEqual(len(list(folder.glob("zhiji-manual-*.zip"))), 2)
+
     def test_report_and_backup(self):
         period = date.today().isoformat()[:7]
         thinking.report(self.root, "laptop", period, self.gen)
@@ -367,7 +376,7 @@ class ServiceTest(unittest.TestCase):
         with connect(self.root) as db:
             put(db, "preference:main", dict(time="00:00", enabled=False), "desktop")
         self.w.tick()
-        self.assertCountEqual(calls, ["backup", "index"])
+        self.assertCountEqual(calls, ["index"])
         with connect(self.root) as db:
             put(db, "preference:main", dict(time="00:00", enabled=True), "desktop")
         self.w.tick()

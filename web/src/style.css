@@ -250,6 +250,14 @@ dialog .inside {
   border-bottom: 1px solid var(--rule);
   gap: 7px;
 }
+
+.text-link.destructive, .icon-btn.destructive:hover { color: #b24138; }
+[data-theme='dark'] .text-link.destructive, [data-theme='dark'] .icon-btn.destructive:hover { color: #ffaba2; }
+.remove-chat { width: min(440px, 94vw); }
+.remove-chat .muted { margin-top: 12px; line-height: 1.75; }
+.remove-chat label { margin-top: 16px; font-size: 14px; }
+.remove-chat input { width: 16px; height: 16px; accent-color: var(--teal); }
+.remove-chat .remove-yes { background: #ac382f; color: white; }
 .modal-head strong {
   font-size: 17px;
 }

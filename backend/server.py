@@ -264,6 +264,31 @@ def create_app(worker, *, mobile=False):
             snapshot.publish_files(root)
         return {"ok": True}
 
+    @app.post("/api/talk/temporary")
+    def temporary_chat(data: dialogue.TemporaryRequest):
+        if not worker.temporary_lock.acquire(blocking=False):
+            raise HTTPException(409, "上一条临时消息还在处理，请稍后重试。")
+        try:
+            result = dialogue.temporary(root, data)
+            if mobile and not phone.permits(peer, fresh=True):
+                raise HTTPException(401, "此手机暂未获准访问")
+            return result
+        except engine.ModelError as exc:
+            raise HTTPException(409, str(exc)) from None
+        except OSError:
+            raise HTTPException(503, "本机 Codex 暂不可用。") from None
+        finally:
+            worker.temporary_lock.release()
+
+    @app.post("/api/talk/delete")
+    def remove_turns(data: dialogue.Removal):
+        if any(job in worker.running for job in ("talk", "analysis", "backup")):
+            raise HTTPException(409, "知己正在处理记录，结束后再删除。")
+        try:
+            return dialogue.remove(root, worker.device, data)
+        except engine.ModelError as exc:
+            raise HTTPException(409, str(exc)) from None
+
     @app.post("/api/talk")
     def talk(data: dialogue.Request):
         with connect(root) as db:
@@ -404,7 +429,7 @@ def create_app(worker, *, mobile=False):
 
     @app.post("/api/backup")
     def backup():
-        if not worker.queue("backup", snapshot.backup, root, True):
+        if not worker.queue("backup", snapshot.backup, root):
             raise HTTPException(409, "正在备份")
         return {"ok": True}
 

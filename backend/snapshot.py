@@ -1,4 +1,4 @@
-"""Derived views, printable reports and daily local backups."""
+"""Derived views, printable reports and manual local backups."""
 
 from __future__ import annotations
 
@@ -214,13 +214,10 @@ def publish_files(root):
         atomic(path, text)
 
 
-def backup(root, force=False):
-    today = date.today().isoformat()
+def backup(root):
     folder = root / "backup"
     folder.mkdir(exist_ok=True)
-    out = folder / ("zhiji-" + today + ".zip")
-    if out.is_file() and not force:
-        return
+    out = folder / datetime.now().strftime("zhiji-manual-%Y-%m-%d-%H%M%S-%f.zip")
     with tempfile.TemporaryDirectory(dir=folder) as tmp:
         dst = os.path.join(tmp, "zhiji.db")
         snapshot = sqlite3.connect(dst)
@@ -244,10 +241,3 @@ def backup(root, force=False):
         os.replace(temp, out)
     with connect(root) as db:
         set_local(db, "last_backup", stamp())
-    recent = [
-        v
-        for v in sorted(folder.glob("zhiji-*.zip"))
-        if re.fullmatch(r"zhiji-\d{4}-\d\d-\d\d\.zip", v.name)
-    ]
-    for old in recent[:-14]:
-        old.unlink(missing_ok=True)

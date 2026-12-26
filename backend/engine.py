@@ -17,7 +17,7 @@ from pathlib import Path
 from . import __version__, voice
 from .common import config, connect, local, scrub, set_local, stamp
 from .library import owned
-from .options import Profile, analysis_options
+from .options import Access, Profile, analysis_options
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -367,6 +367,9 @@ class Client:
         with connect(self.root) as db:
             if analysis_options(db).access != access:
                 raise ModelError("记忆与权限设置已变更，请重新发送。")
+        return self.complete(params)
+
+    def complete(self, params):
         self.call("turn/start", params)
         result = self.wait()
         try:
@@ -380,13 +383,29 @@ def catalog(root):
         return client.catalog()
 
 
+def _timeout(profile):
+    return {"low": 210, "medium": 210, "high": 420, "xhigh": 600}.get(profile.effort, 1200)
+
+
+def temporary(root, prompt, schema, profile):
+    """Use the selected model, never the user's persistence or memory settings."""
+    access = Access(ownMemory=False, history=False, feedback=False)
+    with Client(root, timeout=_timeout(profile)) as client:
+        tid = client.start_analysis(profile, access)
+        return client.complete({
+            "threadId": tid,
+            "approvalPolicy": "never",
+            "outputSchema": schema,
+            "input": [{"type": "text", "text": "[ZHIJI_INTERNAL]\n" + prompt}],
+        })
+
+
 def analyze(root, prompt, schema, *, profile=None, period="", access=None):
     if access is None:
         with connect(root) as db:
             access = analysis_options(db).access
     profile = profile or Profile()
-    timeout = {"low": 210, "medium": 210, "high": 420, "xhigh": 600}.get(profile.effort, 1200)
-    with Client(root, timeout=timeout) as client:
+    with Client(root, timeout=_timeout(profile)) as client:
         result = client.analyze(prompt, schema, profile, access, period)
         with connect(root) as db:
             db.execute("BEGIN IMMEDIATE")

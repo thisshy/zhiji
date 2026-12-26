@@ -50,6 +50,8 @@ import Dialog from './Dialog.vue'
 import Sources from './Sources.vue'
 import Today from './Today.vue'
 import Talk from './Talk.vue'
+import TemporaryTalk from './TemporaryTalk.vue'
+import TalkHistory from './TalkHistory.vue'
 import Reader from './Reader.vue'
 import Calendar from './Calendar.vue'
 import SearchPanel from './SearchPanel.vue'
@@ -139,12 +141,58 @@ const finder = ref(false),
   initialSearch = ref(''),
   target = ref<Ref | Thread>(),
   highlight = ref('')
+const temporaryTopic = ref<string | null>(null)
+const removing = ref<string[]>([])
+const eraseAnswers = ref(false)
+const deleteError = ref('')
 const discussionId = ref('')
 const subjects = computed(() => [...(s.value?.insights || []), ...(s.value?.questions || [])])
 const discussed = computed(() =>
   subjects.value.filter((item) => item.talk.length).sort((a, b) => b.talk.at(-1)!.ts - a.talk.at(-1)!.ts),
 )
 const currentTopic = computed(() => subjects.value.find((t) => t.id === discussionId.value))
+const selectedTopics = computed(() => {
+  const wanted = new Set(removing.value)
+  return discussed.value.filter(t => t.talk.some(pair => wanted.has(pair.id)))
+})
+const linkedAnswers = computed(() => selectedTopics.value.filter(t => {
+  if (!('prompt' in t)) return false
+  const answer = t.answer
+  return answer && !answer.skip && t.talk.some(pair => removing.value.includes(pair.id)
+    && pair.useAnswer && pair.text === answer.text && answer.ts <= pair.ts)
+}))
+function confirmRemoval(turns: string[]) {
+  if (!turns.length) return
+  removing.value = turns
+  eraseAnswers.value = linkedAnswers.value.length > 0
+  deleteError.value = ''
+}
+async function removeTurns() {
+  if (busy.value || !removing.value.length) return
+  const ids = new Set(removing.value)
+  const removed = selectedTopics.value
+  busy.value = true
+  deleteError.value = ''
+  try {
+    await api('talk/delete', { turns: [...ids], answers: eraseAnswers.value && linkedAnswers.value.length > 0 })
+    for (const t of removed) {
+      const key = 'zhiji.draft.talk.' + t.id
+      try {
+        const value = sessionStorage.getItem(key)?.trim()
+        if (value && t.talk.some(pair => ids.has(pair.id) && pair.text === value)) sessionStorage.removeItem(key)
+      } catch {}
+    }
+    if (currentTopic.value?.talk.every(pair => ids.has(pair.id))) discussionId.value = ''
+    removing.value = []
+    await refresh()
+    notify('已删除所选聊天')
+  } catch (e) {
+    if (e instanceof AccessDenied) denyAccess()
+    else deleteError.value = e instanceof Error && e.message !== 'Failed to fetch' ? e.message : '删除失败，请检查连接'
+  } finally {
+    busy.value = false
+  }
+}
 const pendingTurn = ref<{ id: string; text: string }>()
 const starting = ref(false)
 function discuss(id: string) {
@@ -289,6 +337,8 @@ function denyAccess() {
   target.value = undefined
   discussionId.value = ''
   pendingTurn.value = undefined
+  temporaryTopic.value = null
+  removing.value = []
   ++modelRequest
   catalog.value = undefined
   modelsLoading.value = false
@@ -665,6 +715,7 @@ onUnmounted(() => {
         @open="record"
         @star="star"
         @talk="discuss"
+        @temporary="temporaryTopic = ''"
         @respond="respond"
         @sources="open('sources')"
       />
@@ -807,20 +858,8 @@ onUnmounted(() => {
           </button>
           <p v-if="!s.memories.length" class="panel empty">出现新的长期目标或明确偏好时，知己会请你确认。</p>
         </div>
-        <div v-if="timeline === '聊过'" class="entries">
-          <button v-for="t in discussed" :key="t.id" class="panel entry-row" @click="discuss(t.id)">
-            <div class="row">
-              <MessagesSquare :size="16" /><span class="sub"
-                >{{ moment(t.talk.at(-1)?.ts, true) }} · {{ t.talk.length }} 轮</span
-              ><ChevronRight class="push" />
-            </div>
-            <h3>{{ 'prompt' in t ? t.prompt : t.title }}</h3>
-            <p class="clamp">{{ t.talk.at(-1)?.reply }}</p>
-          </button>
-          <p v-if="!discussed.length" class="panel empty">
-            从一条洞察或以前写下的回答开始聊，之后可以从这里接着说。
-          </p>
-        </div>
+        <TalkHistory v-if="timeline === '聊过'" :topics="discussed"
+          @open="discuss" @temporary="temporaryTopic = ''" @remove="confirmRemoval" />
         <div v-if="timeline === '回答'" class="entries">
           <button
             class="panel entry-row"
@@ -1019,7 +1058,7 @@ onUnmounted(() => {
             </div>
             <div class="row setting">
               <Archive /><span
-                ><strong>每日自动备份</strong><small>保留 14 份 · {{ moment(s.lastBackup) }}</small></span
+                ><strong>手动备份</strong><small>仅在点击时备份{{ s.lastBackup ? ' · 上次 ' + moment(s.lastBackup) : '' }}</small></span
               ><button
                 class="text-link"
                 :disabled="!!s.running.backup"
@@ -1416,11 +1455,29 @@ onUnmounted(() => {
       :busy="starting || !!s.running.talk"
       :pending="pendingTurn?.id === currentTopic.id ? pendingTurn.text : ''"
       @send="talk"
+      @temporary="temporaryTopic = $event.slice(0, 300)"
+      @remove="confirmRemoval"
       @jump="jump"
       @close="discussionId = ''"
     >
       <StatusIsland v-if="!target" :text="toast" :has-error="warning" />
     </Talk>
+    <TemporaryTalk v-if="temporaryTopic !== null" :topic="temporaryTopic"
+      @close="temporaryTopic = null" @denied="denyAccess" />
+    <Dialog v-if="removing.length" title="删除聊天" class="remove-chat"
+      @close="!busy && (removing = [])">
+      <h3>删除所选的 {{ selectedTopics.length }} 段聊天，共 {{ removing.length }} 轮？</h3>
+      <p class="muted">知己会删除这些问答。手动同步后，另一台电脑也会收到删除记录。Codex 会话和已有备份不受影响。</p>
+      <label v-if="linkedAnswers.length" class="row">
+        <input type="checkbox" v-model="eraseAnswers" :disabled="busy" />
+        同时删除「回答」里对应的 {{ linkedAnswers.length }} 条原文
+      </label>
+      <p v-if="deleteError" class="notice" role="alert">{{ deleteError }}</p>
+      <div class="actions">
+        <button class="border-btn" :disabled="busy" @click="removing = []">取消</button>
+        <button class="solid remove-yes" :disabled="busy" @click="removeTurns">{{ busy ? '删除中…' : '确认删除' }}</button>
+      </div>
+    </Dialog>
     <Reader
       v-if="target"
       :target="target"

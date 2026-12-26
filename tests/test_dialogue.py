@@ -206,3 +206,102 @@ class Conversations(unittest.TestCase):
         self.assertEqual(len(row["talk"]), 1)
         self.client.post("/api/feedback", json={"id": card["id"], "star": True})
         self.assertEqual(len(snapshot.state(self.w)["insights"][0]["talk"]), 1)
+
+    def test_temporary_chat_ignores_saving_and_never_joins_the_replica(self):
+        with connect(self.root) as db:
+            set_local(db, "analysis_options", dict(access=dict(
+                agents=True, codexMemory=True, memoryScope="native", keepThreads=True,
+                writeMemory=True, actions=True,
+            )))
+            set_local(db, "last_model", {"previous": True})
+            before = list(db.iterdump())
+        messages = []
+
+        def call(name, params):
+            messages.append(name)
+            if name == "thread/start":
+                self.assertTrue(params["ephemeral"])
+                self.assertTrue(params["isolatedDynamicTools"])
+                self.assertEqual(params["sandbox"], "read-only")
+                self.assertFalse(params["config"]["memories.use_memories"])
+                self.assertFalse(params["config"]["memories.generate_memories"])
+                return dict(thread=dict(id="fictional", ephemeral=True),
+                            instructionSources=[], isolatedDynamicTools=True)
+            self.assertEqual(name, "turn/start")
+            prompt = params["input"][0]["text"]
+            self.assertIn("蓝色风筝", prompt)
+            self.assertIn("放得更高", prompt)
+            self.assertNotIn("路边施工", prompt)
+            self.assertNotIn("additionalContext", params)
+
+        with (
+            patch.object(engine.Client, "__enter__", lambda client: client),
+            patch.object(engine.Client, "call", side_effect=call),
+            patch.object(engine.Client, "wait", return_value='{"reply":"线再长一点呢？"}'),
+        ):
+            r = self.client.post("/api/talk/temporary", json=dict(
+                text="我想放得更高", history=[dict(text="蓝色风筝", reply="喜欢吗？")]
+            ))
+        self.assertEqual(r.json(), {"reply": "线再长一点呢？"})
+        self.assertEqual(messages, ["thread/start", "turn/start"])
+        self.assertEqual(r.headers["cache-control"], "no-store")
+        with connect(self.root) as db:
+            self.assertEqual(before, list(db.iterdump()))
+        self.assertFalse(self.w.talk_status)
+        self.assertNotIn("蓝色风筝", self.client.get("/api/state").text)
+
+    def test_temporary_chat_fails_closed_and_never_falls_back(self):
+        with (
+            patch.object(engine.Client, "__enter__", lambda client: client),
+            patch.object(engine.Client, "call", return_value=dict(
+                thread=dict(id="wrong", ephemeral=False), instructionSources=[], isolatedDynamicTools=True,
+            )) as call,
+        ):
+            path = "/api/talk/temporary"
+            self.assertEqual(self.client.post(path, json={"text": "你好"}).status_code, 409)
+            self.assertEqual(call.call_count, 1)
+            self.assertEqual(call.call_args.args[0], "thread/start")
+            self.assertEqual(self.client.post(path, json={"text": "你好", "keepThreads": True}).status_code, 422)
+            self.assertFalse(self.w.temporary_lock.locked())
+        with self.w.temporary_lock:
+            self.assertEqual(self.client.post(path, json={"text": "你好"}).status_code, 409)
+
+    def saved_turn(self, q, text, previous=""):
+        if not previous:
+            self.client.post("/api/answer", json={"question": q["id"], "text": text})
+        req = dialogue.Request(id=q["id"], text=text, useAnswer=not previous, last=previous)
+        dialogue.reply(self.root, "laptop", req, lambda *a, **kw: dict(reply="好的。", sources=[]))
+        return snapshot.state(self.w)["questions"][0]["talk"][-1]["id"]
+
+    def test_delete_only_selected_turns_and_linked_answer(self):
+        self.daily()
+        q = snapshot.state(self.w)["questions"][0]
+        first = self.saved_turn(q, "想从小路过去。")
+        second = self.saved_turn(q, "也可以走石桥。", first)
+        path = "/api/talk/delete"
+        self.assertEqual(self.client.post(path, json=dict(turns=["message:t:u"])).status_code, 422)
+        self.assertEqual(self.client.post(path, json=dict(turns=[first, "talk:" + "0"*32])).status_code, 409)
+        self.assertEqual(len(snapshot.state(self.w)["questions"][0]["talk"]), 2)
+        r = self.client.post(path, json=dict(turns=[first], answers=True))
+        self.assertEqual(r.json(), dict(turns=1, answers=1))
+        state = snapshot.state(self.w)
+        row = state["questions"][0]
+        self.assertFalse(row["answer"])
+        self.assertEqual([t["id"] for t in row["talk"]], [second])
+        self.assertNotIn("想从小路过去", json.dumps(state, ensure_ascii=False))
+        with connect(self.root) as db:
+            for key in ["feedback:" + first, "answer:" + q["id"]]:
+                self.assertEqual(db.execute("SELECT deleted,body FROM replica WHERE k=?", (key,)).fetchone(), (1, "{}"))
+        self.assertEqual(self.client.post(path, json=dict(turns=[second])).status_code, 200)
+        self.assertFalse(snapshot.state(self.w)["questions"][0]["talk"])
+        self.assertTrue(snapshot.state(self.w)["stats"]["total"])
+
+    def test_clear_only_confirmed_turns_preserves_changed_answer(self):
+        self.daily()
+        q = snapshot.state(self.w)["questions"][0]
+        first = self.saved_turn(q, "想从小路过去。")
+        second = self.saved_turn(q, "也可以走石桥。", first)
+        self.client.post("/api/answer", json={"question": q["id"], "text": "改走堤岸。"})
+        r = self.client.post("/api/talk/delete", json=dict(turns=[first, second], answers=True))
+        self.assertEqual(r.json(), dict(turns=2, answers=0))
+        self.assertEqual(snapshot.state(self.w)["questions"][0]["answer"]["text"], "改走堤岸。")

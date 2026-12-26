@@ -681,3 +681,21 @@ aside {
     width: 23px;
   }
 }
+.date-controls .today-temporary {
+  color: var(--teal);
+  font-size: 14px;
+  min-height: 41px;
+  gap: 7px;
+  padding: 6px 14px;
+  border-radius: 13px;
+}
+@media (max-width: 760px) {
+  .home .date-controls { gap: 6px; }
+  .date-controls .today-temporary { min-height: 34px; padding: 5px 9px; font-size: 13px; }
+}
+@media (max-width: 520px) {
+  .home .page-head { align-items: flex-start; }
+  .date-controls .today-temporary { padding: 7px; }
+  .date-controls .today-temporary span { display: none; }
+  .home .salute { min-width: 0; }
+}

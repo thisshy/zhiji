@@ -14,6 +14,7 @@ import {
   Lightbulb,
   MessageSquareQuote,
   MessagesSquare,
+  MessageCircleDashed,
   Moon,
   NotebookText,
   PencilLine,
@@ -40,6 +41,7 @@ const emit = defineEmits<{
   question: [q: Question]
   open: [item: Item]
   star: [i: Insight, event: MouseEvent]
+  temporary: []
   talk: [id: string]
   respond: [q: Question, skip: boolean, discuss?: boolean]
 }>()
@@ -120,6 +122,10 @@ const { card, rotate, swipe } = useDeck(
         <p>{{ dateText }}<span class="sep">·</span>{{ weekday }}</p>
       </div>
       <div class="row date-controls">
+        <button v-if="current" class="border-btn today-temporary" @click="emit('temporary')"
+          title="临时聊天，关闭即清空" aria-label="临时聊天">
+          <MessageCircleDashed :size="17" /><span>临时聊天</span>
+        </button>
         <button v-if="!current" class="text-link" @click="emit('date', state.today)">回到今天</button>
         <div class="row arrows">
           <button

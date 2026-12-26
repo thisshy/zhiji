@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date
+from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -173,3 +174,75 @@ def reply(root, device, request, generate=None):
             ),
             device,
         )
+
+
+class TemporaryPair(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(max_length=800)
+    reply: str = Field(max_length=600)
+
+
+class TemporaryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(min_length=1, max_length=4000)
+    topic: str = Field(default="", max_length=300)
+    history: list[TemporaryPair] = Field(default_factory=list, max_length=10)
+
+
+def temporary(root, request):
+    """Only the caller holds the conversation. Never enter the normal reply queue."""
+    text = thinking.clean_quote(request.text.strip(), 4000)
+    if not text:
+        raise engine.ModelError("请去掉口令、密钥等敏感信息再发送。")
+    with connect(root) as db:
+        profile = analysis_options(db).daily
+    recent = []
+    for pair in request.history:
+        user = thinking.clean_quote(pair.text, 800)
+        reply = thinking.clean_quote(pair.reply, 600)
+        if user and reply:
+            recent.append([user, reply])
+    prompt = (
+        voice.EVIDENCE + "\n这是一次临时聊天。只参考本窗口的内容，不假设认识对方。"
+        "像朋友一样直接回应最后一句话，不要引用过往记录，也不要提议保存记忆。\n"
+        + dump({"话题": thinking.clean_quote(request.topic), "本次对话": recent, "刚说": text})
+    )
+    result = engine.temporary(root, prompt, thinking.shape(reply=thinking.STR), profile)
+    answer = thinking.clean_quote(result.get("reply"), 1500) if isinstance(result, dict) else ""
+    if not answer:
+        raise engine.ModelError("这次没收到有效回复，请重试。")
+    return {"reply": answer}
+
+
+class Removal(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    turns: list[Annotated[str, Field(pattern=r"^talk:[0-9a-f]{32}$")]] = Field(
+        min_length=1, max_length=3000
+    )
+    answers: bool = False
+
+
+def remove(root, device, request):
+    """Remove only the exact turns shown for confirmation. Keep versioned tombstones."""
+    with connect(root) as db:
+        db.execute("BEGIN IMMEDIATE")
+        wanted = set(request.turns)
+        rows = {
+            t["id"]: t for turns in conversations(db, owned(db)).values()
+            for t in turns if t["id"] in wanted
+        }
+        if set(rows) != wanted:
+            raise engine.ModelError("记录已变化，请刷新后重新选择。")
+        removed_answers = 0
+        for turn_id, turn in rows.items():
+            put(db, "feedback:" + turn_id, {}, device, deleted=True)
+            if not request.answers or not turn.get("useAnswer"):
+                continue
+            key = "answer:" + turn["target"]
+            answer = get(db, key, {})
+            # Never discard a later answer to the same question.
+            if (not answer.get("skip") and answer.get("ts", 0) <= turn["ts"]
+                    and answer.get("text") == turn["text"]):
+                put(db, key, {}, device, deleted=True)
+                removed_answers += 1
+    return {"turns": len(rows), "answers": removed_answers}

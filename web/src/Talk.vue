@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch, nextTick, onMounted } from 'vue'
-import { ArrowUp, MessagesSquare, ArrowUpRight } from 'lucide-vue-next'
+import { ArrowUp, MessagesSquare, ArrowUpRight, MessageCircleDashed, Trash2 } from 'lucide-vue-next'
 import Dialog from './Dialog.vue'
 import Sources from './Sources.vue'
 import { moment, type Question, type Insight, type Ref as Source, type View } from './model'
@@ -15,6 +15,8 @@ const props = defineProps<{
   back: boolean
 }>()
 const emit = defineEmits<{
+  temporary: [topic: string]
+  remove: [ids: string[]]
   handover: [text: string]
   close: []
   send: [text: string, answer: boolean]
@@ -72,6 +74,16 @@ watch(working, bottom)
 </script>
 <template>
   <Dialog title="和知己聊聊" class="talk-dialog" :back="back" @return="emit('close')" @close="emit('close')">
+    <template #tools>
+      <button class="text-link open-brief" title="只带上当前话题，单独开一个临时窗口"
+        @click="emit('temporary', 'prompt' in item ? item.prompt : item.title)">
+        <MessageCircleDashed :size="16" />临时聊天
+      </button>
+      <button v-if="turns.length" class="icon-btn destructive" aria-label="删除整段聊天" title="删除整段聊天"
+        :disabled="busy || working" @click="emit('remove', turns.map(turn => turn.id))">
+        <Trash2 :size="16" />
+      </button>
+    </template>
     <div ref="feed" class="talk-feed">
       <div class="opening">
         <div class="row">
@@ -93,7 +105,11 @@ watch(working, bottom)
           <p>{{ turn.text }}</p>
         </div>
         <div class="friend">
-          <b>知己</b>
+          <div class="row spread">
+            <b>知己</b>
+            <button class="text-link remove-turn" :disabled="busy || working"
+              title="删除这一轮问答" @click="emit('remove', [turn.id])">删除本轮</button>
+          </div>
           <p>{{ turn.reply }}</p>
           <details v-if="turn.citations.length">
             <summary>对照原话 · {{ turn.citations.length }}</summary>
@@ -164,6 +180,14 @@ watch(working, bottom)
   </Dialog>
 </template>
 <style>
+.talk-dialog .open-brief { margin-left: auto; font-size: 13px; min-height: 36px; }
+.talk-dialog .open-brief ~ button:last-child { margin-left: 0; }
+.talk-dialog .remove-turn { color: var(--muted); font-size: 12px; padding: 6px 0 6px 10px; }
+.talk-dialog .remove-turn:hover { color: var(--ink); }
+@media(max-width: 400px) {
+  .talk-dialog .modal-head { padding-inline: 10px; gap: 3px; }
+  .talk-dialog .open-brief svg { display: none; }
+}
 .editor-foot {
   flex-wrap: wrap;
   gap: 5px;

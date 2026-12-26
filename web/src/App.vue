@@ -18,7 +18,6 @@ import {
   PencilLine,
   Clock3,
   NotebookPen,
-  Archive,
   Laptop,
   Monitor,
   Smartphone,
@@ -1056,17 +1055,6 @@ onUnmounted(() => {
                 ></span
               >
             </div>
-            <div class="row setting">
-              <Archive /><span
-                ><strong>手动备份</strong><small>仅在点击时备份{{ s.lastBackup ? ' · 上次 ' + moment(s.lastBackup) : '' }}</small></span
-              ><button
-                class="text-link"
-                :disabled="!!s.running.backup"
-                @click="submit('backup', {}, undefined, '开始备份')"
-              >
-                {{ s.running.backup ? '备份中' : '立即备份' }}
-              </button>
-            </div>
             <div class="privacy">
               <div class="row"><ShieldCheck :size="16" />关于隐私</div>
               分析时按「记忆与权限」选择材料。知己的原文检索只用归为本人的对话。Codex
@@ -1467,7 +1455,7 @@ onUnmounted(() => {
     <Dialog v-if="removing.length" title="删除聊天" class="remove-chat"
       @close="!busy && (removing = [])">
       <h3>删除所选的 {{ selectedTopics.length }} 段聊天，共 {{ removing.length }} 轮？</h3>
-      <p class="muted">知己会删除这些问答。手动同步后，另一台电脑也会收到删除记录。Codex 会话和已有备份不受影响。</p>
+      <p class="muted">知己会删除这些问答。手动同步后，另一台电脑也会收到删除记录。Codex 会话不受影响。</p>
       <label v-if="linkedAnswers.length" class="row">
         <input type="checkbox" v-model="eraseAnswers" :disabled="busy" />
         同时删除「回答」里对应的 {{ linkedAnswers.length }} 条原文

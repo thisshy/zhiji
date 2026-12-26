@@ -282,7 +282,7 @@ def create_app(worker, *, mobile=False):
 
     @app.post("/api/talk/delete")
     def remove_turns(data: dialogue.Removal):
-        if any(job in worker.running for job in ("talk", "analysis", "backup")):
+        if any(job in worker.running for job in ("talk", "analysis")):
             raise HTTPException(409, "知己正在处理记录，结束后再删除。")
         try:
             return dialogue.remove(root, worker.device, data)
@@ -425,12 +425,6 @@ def create_app(worker, *, mobile=False):
     def refresh():
         if not worker.queue("refresh", worker.refresh):
             raise HTTPException(409, "正在更新对话")
-        return {"ok": True}
-
-    @app.post("/api/backup")
-    def backup():
-        if not worker.queue("backup", snapshot.backup, root):
-            raise HTTPException(409, "正在备份")
         return {"ok": True}
 
     @app.get("/api/export/{period}")

@@ -168,7 +168,6 @@ export interface View {
   mobileEnabled: boolean
   mobileReady: boolean
   lastScan: number
-  lastBackup: number
   lastAnalysis: { status?: string; message?: string; at?: number; period?: string }
   talkStatus: { id?: string; status?: string; message?: string }
   running: Record<string, number>

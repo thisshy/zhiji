@@ -2,7 +2,6 @@
 
 import tempfile
 import unittest
-import zipfile
 from datetime import date
 from pathlib import Path
 from unittest.mock import patch
@@ -320,16 +319,12 @@ class ServiceTest(unittest.TestCase):
         with connect(self.root) as db:
             self.assertEqual(self.w._indexed, self.w._version(db))
 
-    def test_only_explicit_backup_creates_files(self):
-        folder = self.root / "backup"
-        previous = folder / f"zhiji-{date.today().isoformat()}.zip"
-        previous.write_bytes(b"previous")
-        snapshot.backup(self.root)
-        snapshot.backup(self.root)
-        self.assertEqual(previous.read_bytes(), b"previous")
-        self.assertEqual(len(list(folder.glob("zhiji-manual-*.zip"))), 2)
+    def test_no_database_backup_interface_or_directory(self):
+        self.assertNotIn("lastBackup", self.state())
+        self.assertEqual(self.c.post("/api/backup", json={}).status_code, 404)
+        self.assertFalse((self.root / "backup").exists())
 
-    def test_report_and_backup(self):
+    def test_report_export_and_ownership(self):
         period = date.today().isoformat()[:7]
         thinking.report(self.root, "laptop", period, self.gen)
         snapshot.publish_files(self.root)
@@ -342,10 +337,6 @@ class ServiceTest(unittest.TestCase):
         self.assertNotIn("http://", out.text)
         self.assertNotIn("https://", out.text)
         self.assertTrue(list((self.root / "reports").glob("*.html")))
-        snapshot.backup(self.root)
-        with zipfile.ZipFile(next((self.root / "backup").glob("*.zip"))) as z:
-            self.assertEqual(z.namelist(), ["zhiji.db"])
-            self.assertIsNone(z.testzip())
         self.w.history.assign(["a"], "other")
         snapshot.publish_files(self.root)
         self.assertFalse(list((self.root / "reports").glob("*.html")))
@@ -491,7 +482,6 @@ class ServiceTest(unittest.TestCase):
 
     def test_local_database_changes_update_files_and_index_while_running(self):
         self.w.index()
-        snapshot.backup(self.root)
         self.daily()
         period = date.today().isoformat()[:7]
         report = thinking.report(self.root, "laptop", period, self.gen)

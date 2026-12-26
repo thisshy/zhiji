@@ -66,7 +66,7 @@
 
 点「今天」的虚线气泡，打开**临时聊天**。关闭后知己不保留这次问答，不用于之后的分析。回复仍由 Codex 生成。
 
-普通聊天可在「成长 → 聊过」里管理。支持删一轮、整段或多选删除。备份改为手动创建。[查看聊天与删除说明](docs/guide.md#临时聊天与删除记录)
+普通聊天可在「成长 → 聊过」里管理。支持删一轮、整段或多选删除。[查看聊天与删除说明](docs/guide.md#临时聊天与删除记录)
 
 ## 记忆与权限
 
@@ -97,6 +97,6 @@
   <a href="docs/artwork.md">插画手记</a> ·
   <a href="docs/retrieval.md">本地检索</a> ·
   <a href="docs/guide.md#数据与隐私">数据与隐私</a> ·
-  <a href="docs/windows.md#备份与恢复">备份恢复</a> ·
+  <a href="docs/windows.md#本机目录">本机目录</a> ·
   <a href="LICENSE">MIT</a>
 </p>

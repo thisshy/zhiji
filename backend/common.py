@@ -62,7 +62,7 @@ def setup(
     owner_names=None,
     exclude_names=None,
 ):
-    for name in ("app", "data", "backup", "memory", "reports", "logs"):
+    for name in ("app", "data", "memory", "reports", "logs"):
         (root / name).mkdir(parents=True, exist_ok=True)
     previous = config(root) if (root / "config.json").exists() else {}
     current = dict(

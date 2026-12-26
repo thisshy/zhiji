@@ -1,4 +1,4 @@
-"""Local Codex imports, daily analysis, search maintenance and backups."""
+"""Local Codex imports, daily analysis and search maintenance."""
 
 from __future__ import annotations
 

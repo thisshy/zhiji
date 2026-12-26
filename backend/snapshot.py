@@ -1,15 +1,11 @@
-"""Derived views, printable reports and manual local backups."""
+"""Derived views, printable reports and confirmed memories."""
 
 from __future__ import annotations
 
 import base64
 import hashlib
 import html
-import os
 import re
-import sqlite3
-import tempfile
-import zipfile
 from datetime import date, datetime
 from functools import lru_cache
 
@@ -21,8 +17,6 @@ from .common import (
     local,
     prefs,
     records,
-    set_local,
-    stamp,
     web_dir,
 )
 from .library import conversations, inventory, owned, visible
@@ -71,7 +65,6 @@ def state(store, *, since=""):
             search=store.search.status(),
             today=date.today().isoformat(),
             lastScan=local(db, "last_scan", 0),
-            lastBackup=local(db, "last_backup", 0),
             lastAnalysis=local(db, "analysis", {}),
             lastModel=local(db, "last_model", {}),
             analysisOptions=analysis_options(db).model_dump(),
@@ -212,32 +205,3 @@ def publish_files(root):
     text = "\n".join(lines)
     if not path.exists() or path.read_text("utf-8") != text:
         atomic(path, text)
-
-
-def backup(root):
-    folder = root / "backup"
-    folder.mkdir(exist_ok=True)
-    out = folder / datetime.now().strftime("zhiji-manual-%Y-%m-%d-%H%M%S-%f.zip")
-    with tempfile.TemporaryDirectory(dir=folder) as tmp:
-        dst = os.path.join(tmp, "zhiji.db")
-        snapshot = sqlite3.connect(dst)
-        try:
-            with connect(root) as db:
-                db.backup(snapshot, pages=512)
-            snapshot.execute("PRAGMA secure_delete=ON")
-            with snapshot:
-                snapshot.execute("DROP TABLE IF EXISTS sessions")  # Legacy credential hashes stay out of backups.
-                snapshot.execute("DELETE FROM settings WHERE k='phone_node'")
-            if snapshot.execute("PRAGMA quick_check").fetchone() != ("ok",):
-                raise OSError("备份校验失败")
-        finally:
-            snapshot.close()
-        temp = os.path.join(tmp, "backup.zip")
-        with zipfile.ZipFile(temp, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=4) as z:
-            z.write(dst, "zhiji.db")
-        with zipfile.ZipFile(temp) as z:
-            if z.testzip() is not None:
-                raise OSError("压缩包校验失败")
-        os.replace(temp, out)
-    with connect(root) as db:
-        set_local(db, "last_backup", stamp())

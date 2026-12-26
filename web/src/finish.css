@@ -1,0 +1,659 @@
+/* Material, density and depth. Shared by the WebView and phone. */
+:root {
+  --drift: cubic-bezier(0.19, 0.78, 0.25, 1);
+  --bounce: cubic-bezier(0.24, 1.45, 0.38, 1);
+  --shadow: 0 2px 5px #10382b03, 0 9px 32px #203a3006;
+  --rim: color-mix(in srgb, var(--teal) 18%, var(--rule));
+  --spark: #c5822c;
+  --glass: color-mix(in srgb, var(--surface) 86%, transparent);
+  --paper: linear-gradient(150deg, color-mix(in srgb, var(--teal) 2.4%, var(--surface)), var(--surface) 44%);
+  --tint-shadow: #1f514413;
+  --sky: #e5ecdf;
+  --reflection: #f5ca88;
+}
+:root[data-theme='dark'] {
+  --page: #0f1b21;
+  --surface: #18292f;
+  --soft: #1d3237;
+  --field: #112127;
+  --muted: #a2b8b7;
+  --rule: #2b4046;
+  --sky: #16323b;
+  --spark: #ffe0a6;
+  --tint-shadow: #02070938;
+  --shadow: 0 12px 40px #040d1012;
+  --reflection: #a8ddeb;
+}
+html {
+  scrollbar-color: var(--tint-deep) transparent;
+  scrollbar-width: thin;
+}
+body {
+  overflow-x: clip;
+  background:
+    radial-gradient(
+      ellipse 71% 540px at 20% 0%,
+      color-mix(in srgb, var(--sky) 50%, transparent),
+      transparent
+    ),
+    var(--page);
+  min-height: 100dvh;
+}
+button,
+a,
+textarea,
+input,
+select {
+  -webkit-tap-highlight-color: transparent;
+}
+.panel {
+  background: var(--paper);
+}
+.today-grid .daily {
+  background: linear-gradient(
+    149deg,
+    color-mix(in srgb, var(--honey) 38%, var(--surface)),
+    var(--surface) 43%
+  );
+}
+.top {
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  border-color: color-mix(in srgb, var(--rule) 74%, transparent);
+}
+.brand .join-icon {
+  filter: drop-shadow(0 3px 5px #07382712);
+}
+nav {
+  background: var(--soft);
+  border: 1px solid var(--rule);
+  border-radius: 28px;
+  padding: 4px;
+  gap: 3px;
+  left: 50%;
+}
+nav button {
+  border-radius: 24px;
+  padding: 8px 18px;
+}
+nav button.on {
+  background: var(--tint);
+  color: var(--dark);
+}
+.open-search {
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--field) 72%, var(--soft));
+  padding: 0 8px 0 14px;
+}
+.open-search kbd {
+  background: var(--soft);
+  border-radius: 7px;
+}
+.theme-switch {
+  color: var(--gold);
+  background: color-mix(in srgb, var(--honey) 60%, transparent);
+}
+[data-theme='dark'] .theme-switch {
+  background: var(--soft);
+  color: var(--reflection);
+}
+.avatar {
+  background: linear-gradient(154deg, var(--tint), var(--tint-deep));
+  border-color: var(--surface);
+}
+.page-head p,
+.hero-index,
+.library-row small,
+.stats strong,
+.setting small,
+.status,
+.sub {
+  font-variant-numeric: tabular-nums;
+}
+.page-head p {
+  letter-spacing: 0.018em;
+}
+.solid:enabled {
+  box-shadow:
+    inset 0 1px 0 #ffffff26,
+    0 3px 6px var(--tint-shadow);
+}
+.solid,
+.border-btn {
+  border-radius: 14px;
+}
+input[type='checkbox']:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+.tabs:focus-within {
+  outline-offset: 0;
+}
+.tabs button:focus-visible,
+nav button:focus-visible,
+.switcher button:focus-visible,
+.calendar-grid button:focus-visible {
+  outline-offset: -2px;
+}
+.tabs button.active:focus-visible {
+  outline-color: var(--on-accent);
+}
+input:not([type='checkbox']),
+textarea,
+select,
+.search {
+  transition:
+    box-shadow 0.18s,
+    border-color 0.2s,
+    background-color 0.2s;
+}
+.search:focus-within,
+.search:hover {
+  color: var(--teal);
+}
+.tabs {
+  overscroll-behavior-inline: contain;
+}
+.switcher {
+  flex-shrink: 0;
+}
+.icon-btn .lucide-bookmark[fill='currentColor'],
+.chosen .lucide-bookmark {
+  color: var(--teal);
+}
+/* The layers are a count cue. A single or empty day has no paper behind it. */
+.deck {
+  position: relative;
+  isolation: isolate;
+  order: 1;
+  min-width: 0;
+}
+.deck.stacked {
+  margin-bottom: 7px;
+}
+.deck.deep {
+  margin-bottom: 12px;
+}
+.deck.stacked::before,
+.deck.deep::after {
+  content: '';
+  position: absolute;
+  inset: 50% 2.7% -6px;
+  border-radius: 0 0 var(--r) var(--r);
+  background: linear-gradient(110deg, #ecdfc2 12%, #b1c6a8 70%, #729b83);
+  box-shadow: 0 3px 9px var(--tint-shadow);
+  z-index: -1;
+}
+.deck.deep::after {
+  inset: 55% 5.5% -11px;
+  opacity: 0.6;
+  z-index: -2;
+}
+[data-theme='dark'] .deck.stacked::before,
+[data-theme='dark'] .deck.deep::after {
+  background: linear-gradient(110deg, #253744 5%, #325464 66%, #436963);
+  border: 1px solid #56767f38;
+}
+.deck.stacked:has([data-dragging])::before {
+  top: 0;
+  border-radius: var(--r);
+}
+.deck .hero {
+  box-shadow: 0 7px 22px var(--tint-shadow);
+  outline: 1px solid #99663410;
+  outline-offset: -1px;
+}
+[data-theme='dark'] .deck .hero {
+  outline-color: #8cc3dd26;
+}
+.hero[data-dragging] {
+  cursor: grabbing;
+  user-select: none;
+}
+.hero-index {
+  padding: 2px;
+  border: 1px solid #ffffff3b;
+  box-shadow: 0 4px 12px #051b3214;
+}
+.hero-index b {
+  display: inline-block;
+  font-weight: 600;
+}
+.hero-index button {
+  color: white;
+}
+.hero p,
+.detail,
+.list-card p,
+.entry-row p,
+.report p {
+  text-wrap: pretty;
+}
+.hero h2,
+.list-card h3,
+.mini h3,
+.detail-title,
+.daily h3,
+.report-block h3 {
+  letter-spacing: 0.01em;
+}
+.hero h2 button:focus-visible {
+  border-radius: 6px;
+}
+.hero-chat,
+.hero .bookmark {
+  backdrop-filter: blur(12px);
+}
+.hero .hero-content {
+  z-index: 1;
+}
+.hero-index {
+  z-index: 2;
+}
+.sky-light {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+.sky-light i {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #fffce1;
+  box-shadow: 0 0 9px 2px #ffe9b7b0;
+  left: 73%;
+  top: 21%;
+  opacity: 0;
+}
+.sky-light i:nth-child(2) {
+  left: 86%;
+  top: 12%;
+  scale: 0.68;
+}
+.sky-light i:nth-child(3) {
+  left: 63%;
+  top: 34%;
+  scale: 0.55;
+}
+.daily,
+.notes,
+.list-card,
+.mini,
+.entry-row,
+.report,
+.tools,
+.calendar,
+.journey {
+  position: relative;
+}
+.daily .q-icon,
+.sign {
+  border: 1px solid color-mix(in srgb, currentColor 9%, transparent);
+  box-shadow: inset 0 1px 2px #ffffff10;
+}
+.daily .q-icon {
+  border-radius: 50% 50% 50% 23%;
+}
+.ink-field {
+  position: relative;
+  border-radius: 13px;
+}
+.daily textarea {
+  background: color-mix(in srgb, var(--field) 55%, var(--soft));
+  border-color: var(--rule);
+}
+.daily textarea:focus {
+  background: var(--field);
+  border-color: var(--teal);
+}
+.daily .hint-content {
+  border-left: 2px solid var(--sun);
+  padding-left: 12px;
+}
+.insights .insight-grid {
+  align-items: stretch;
+}
+.list-card .left-text {
+  padding-top: 3px;
+}
+.list-card .item-foot {
+  min-height: 35px;
+}
+.insight-grid .list-card h3,
+.mini h3 {
+  font-family: var(--title);
+  font-size: 18px;
+}
+.empty {
+  border-style: dashed;
+  line-height: 1.85;
+  background: color-mix(in srgb, var(--surface) 65%, transparent);
+  border-color: var(--rim);
+}
+/* Growth, reading and tools */
+.entry-row:not(:only-child)::before {
+  content: '';
+  position: absolute;
+  inset: 23px auto 23px 0;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--tint-deep);
+}
+.report {
+  perspective: 900px;
+}
+.cover {
+  transform-origin: 5% center;
+  box-shadow:
+    0 6px 12px var(--tint-shadow),
+    3px 1px 0 -1px var(--field),
+    5px 2px 0 -1px var(--tint-deep);
+}
+.cover:after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, #0c362911 3%, #ffffff30 5%, #0000000e 7%, transparent 12%);
+  pointer-events: none;
+}
+.letter-cover h2 {
+  font-family: var(--title);
+  font-size: 24px;
+}
+.report-block {
+  border-top: 1px solid var(--rule);
+  padding-top: 21px;
+}
+.report-block h3 {
+  font-family: var(--title);
+  font-size: 20px;
+}
+.stats {
+  background: linear-gradient(126deg, var(--soft), color-mix(in srgb, var(--tint) 68%, var(--soft)));
+  border: 1px solid var(--rule);
+}
+.setting small {
+  max-width: 44em;
+}
+.switch {
+  position: relative;
+}
+.switch:checked::before {
+  background: var(--on-accent);
+}
+.tools .switcher button {
+  min-height: 32px;
+}
+.settings .switcher,
+.tools .switcher,
+.preferences .switcher {
+  border-radius: 14px;
+}
+.modal-head {
+  background: linear-gradient(168deg, var(--soft), var(--surface));
+}
+dialog {
+  border: 1px solid var(--rule);
+  box-shadow:
+    0 20px 96px #04171230,
+    0 3px 16px #061d170b;
+}
+dialog::backdrop {
+  background: #091d1e52;
+  backdrop-filter: blur(5px) saturate(0.88);
+}
+dialog[open] ~ dialog[open]::backdrop {
+  background: #07181942;
+  backdrop-filter: blur(2px);
+}
+.dialog-body {
+  scrollbar-color: var(--tint-deep) transparent;
+}
+.detail-title {
+  line-height: 1.46;
+  margin: 15px 0 18px;
+  text-wrap: balance;
+}
+.detail {
+  font-size: 16px;
+  line-height: 1.9;
+}
+.detail + .section-label,
+.join-talk + .section-label {
+  border-top: 1px solid var(--rule);
+  padding-top: 20px;
+}
+.dialog-body .source,
+.library-row {
+  border-bottom-style: solid;
+}
+.source-list .source:last-child {
+  border-bottom: 0;
+}
+.source-index {
+  min-width: 23px;
+  height: 23px;
+  display: inline-grid;
+  place-items: center;
+  background: var(--soft);
+  border-radius: 8px;
+}
+.reader .message,
+.talk-feed .opening {
+  border: 1px solid var(--rule);
+}
+.reader .message.focus {
+  border-color: var(--tint-deep);
+  box-shadow: inset 3px 0 var(--teal);
+}
+.talk-feed .friend {
+  padding-left: 14px;
+  border-left: 2px solid var(--tint-deep);
+}
+.talk-feed .spoken {
+  background: linear-gradient(125deg, var(--tint), color-mix(in srgb, var(--tint) 77%, var(--soft)));
+}
+.talk-editor {
+  border-top: 1px solid var(--rule);
+}
+.talk-editor .writer-line textarea {
+  margin-bottom: 0;
+}
+.talk-editor .writer-line {
+  margin-bottom: 6px;
+}
+.phone-card img {
+  background: white;
+  box-shadow:
+    0 0 0 1px var(--rule),
+    0 5px 20px var(--tint-shadow);
+  border-radius: 14px;
+  padding: 6px;
+}
+@media (min-width: 761px) and (max-width: 1050px) {
+  nav {
+    left: 47%;
+    gap: 0;
+    padding: 3px;
+  }
+  nav button {
+    padding: 8px 12px;
+  }
+  .setting.appearance {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .tools .switcher button {
+    padding: 4px 10px;
+  }
+  .today-grid .daily {
+    padding: 18px 17px;
+  }
+  .daily footer {
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 760px) {
+  nav {
+    bottom: calc(10px + env(safe-area-inset-bottom));
+    left: 50%;
+    translate: -50% 0;
+    width: min(calc(100vw - 26px), 480px);
+    padding: 5px 6px;
+    gap: 3px;
+    box-shadow:
+      0 9px 26px #071b1d19,
+      0 1px 6px #13241b0d,
+      inset 0 1px 1px #ffffff28;
+    background: var(--glass);
+    border: 1px solid var(--rim);
+    backdrop-filter: blur(20px) saturate(1.22);
+    border-radius: 27px;
+  }
+  nav button,
+  nav button.on {
+    padding: 6px 4px;
+    gap: 2px;
+    border-radius: 21px;
+  }
+  .top .bar {
+    height: 62px;
+  }
+  .top .theme-switch {
+    width: 33px;
+    height: 33px;
+  }
+  .deck.stacked {
+    margin-bottom: 7px;
+  }
+  .deck.deep {
+    margin-bottom: 12px;
+  }
+  .hero-index button {
+    width: 36px;
+    height: 35px;
+  }
+  .hero-index {
+    right: 13px;
+    bottom: 12px;
+    border-radius: 24px;
+  }
+  .sky-light i:first-child {
+    top: 62%;
+  }
+  .sky-light i:nth-child(2) {
+    top: 47%;
+  }
+  .sky-light i:last-child {
+    top: 54%;
+  }
+  .daily,
+  .notes,
+  .mini,
+  .list-card,
+  .tools {
+    padding: 20px;
+  }
+  .tools .switcher button {
+    min-height: 33px;
+  }
+  .daily footer {
+    flex-wrap: wrap;
+    row-gap: 12px;
+  }
+  .entry-row {
+    padding: 18px;
+  }
+  .tabs {
+    max-width: calc(100% + 4px);
+  }
+  .tabs button {
+    min-height: 36px;
+  }
+  .letter-cover h2 {
+    font-size: 21px;
+  }
+  .avatar.big {
+    flex-shrink: 0;
+  }
+  .setting.appearance {
+    flex-wrap: wrap;
+  }
+  .status.push {
+    white-space: normal;
+  }
+  .tools > .row:first-child {
+    gap: 7px;
+  }
+  body:has(main :is(textarea, input:not([type='checkbox'])):focus) nav:not(:focus-within) {
+    opacity: 0;
+    pointer-events: none;
+    visibility: hidden;
+  }
+  body:has(main :is(textarea, input:not([type='checkbox'])):focus) .island-zone {
+    bottom: 12px;
+  }
+  .daily textarea {
+    scroll-margin-block: 72px 132px;
+  }
+  .detail {
+    font-size: 15px;
+  }
+  dialog[open] {
+    border-bottom: 0;
+    border-left: 0;
+    border-right: 0;
+    border-radius: 25px 25px 0 0;
+  }
+  .modal-head {
+    padding-top: 6px;
+  }
+  .modal-head::before {
+    content: '';
+    position: absolute;
+    left: calc(50% - 16px);
+    top: 7px;
+    width: 32px;
+    height: 3px;
+    border-radius: 5px;
+    background: var(--tint-deep);
+  }
+  .modal-head .icon-btn {
+    width: 38px;
+    height: 38px;
+  }
+  .dialog-body {
+    scroll-padding-bottom: 20px;
+  }
+  .ink-field textarea,
+  .search input:not([type='checkbox']),
+  .setting input:not([type='checkbox']) {
+    font-size: 16px;
+  }
+}
+@media (max-width: 385px) {
+  .daily,
+  .tools,
+  .list-card,
+  .mini {
+    padding: 17px;
+  }
+  .appearance .switcher button {
+    font-size: 12px;
+    padding: 5px 8px;
+  }
+  .daily footer.row {
+    gap: 6px;
+  }
+}
+@media (forced-colors: active) {
+  .tabs button.active,
+  nav button.on,
+  .switcher button[aria-pressed='true'] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}

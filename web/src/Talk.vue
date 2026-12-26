@@ -1,0 +1,299 @@
+<script setup lang="ts">
+import { computed, ref, watch, nextTick, onMounted } from 'vue'
+import { ArrowUp, MessagesSquare, ArrowUpRight } from 'lucide-vue-next'
+import Dialog from './Dialog.vue'
+import Sources from './Sources.vue'
+import { moment, type Question, type Insight, type Ref as Source, type View } from './model'
+
+const props = defineProps<{
+  handoff: boolean
+  history: boolean
+  item: Insight | Question
+  status: View['talkStatus']
+  busy: boolean
+  pending: string
+  back: boolean
+}>()
+const emit = defineEmits<{
+  handover: [text: string]
+  close: []
+  send: [text: string, answer: boolean]
+  jump: [source: Source]
+}>()
+const entry = ref<HTMLTextAreaElement>()
+const feed = ref<HTMLElement>()
+const draft = ref('')
+const key = 'zhiji.draft.talk.' + props.item.id
+const turns = computed(() => props.item.talk)
+const last = computed(() => turns.value.at(-1))
+const question = computed(() => ('prompt' in props.item ? props.item : undefined))
+const saved = computed(() => {
+  const a = question.value?.answer
+  return a?.text && !a.skip && !turns.value.some((t) => t.text === a.text) ? a.text : ''
+})
+const working = computed(
+  () => !!props.pending || (props.status.id === props.item.id && props.status.status === 'working'),
+)
+const error = computed(() =>
+  props.status.id === props.item.id && props.status.status === 'error' ? props.status.message : '',
+)
+function send() {
+  const text = draft.value.trim()
+  if (!text || props.busy || working.value) return
+  emit('send', text, false)
+}
+async function bottom() {
+  await nextTick()
+  const body = feed.value?.closest('.dialog-body')
+  if (body) body.scrollTop = body.scrollHeight
+}
+onMounted(() => {
+  try {
+    const prior = sessionStorage.getItem(key)
+    if (prior && prior.trim() !== last.value?.text) draft.value = prior
+    else if (prior) sessionStorage.removeItem(key)
+  } catch {}
+  if (turns.value.length || working.value) bottom()
+})
+watch(draft, (value) => {
+  try {
+    if (value) sessionStorage.setItem(key, value)
+    else sessionStorage.removeItem(key)
+  } catch {}
+})
+watch(
+  () => last.value?.id,
+  () => {
+    if (last.value?.text === draft.value.trim()) draft.value = ''
+    bottom()
+  },
+)
+watch(working, bottom)
+</script>
+<template>
+  <Dialog title="和知己聊聊" class="talk-dialog" :back="back" @return="emit('close')" @close="emit('close')">
+    <div ref="feed" class="talk-feed">
+      <div class="opening">
+        <div class="row">
+          <MessagesSquare :size="16" />{{ question ? '那次提问' : '当时的看法' }} · {{ item.date }}
+        </div>
+        <h2>{{ 'prompt' in item ? item.prompt : item.title }}</h2>
+        <details v-if="'lead' in item" :open="!turns.length">
+          <summary>知己当时怎么说</summary>
+          <p v-for="line in [item.lead, item.reason, item.action].filter(Boolean)" :key="line">{{ line }}</p>
+        </details>
+        <details v-if="item.refs.length">
+          <summary>查看原话</summary>
+          <Sources :refs="item.refs" @open="emit('jump', $event)" />
+        </details>
+      </div>
+      <div v-for="turn in turns" :key="turn.id" class="pair">
+        <div class="spoken">
+          <small>{{ turn.useAnswer ? '我当时的回答' : '我' }} · {{ moment(turn.ts) }}</small>
+          <p>{{ turn.text }}</p>
+        </div>
+        <div class="friend">
+          <b>知己</b>
+          <p>{{ turn.reply }}</p>
+          <details v-if="turn.citations.length">
+            <summary>对照原话 · {{ turn.citations.length }}</summary>
+            <Sources :refs="turn.citations" @open="emit('jump', $event)" />
+          </details>
+        </div>
+      </div>
+      <div v-if="saved" class="spoken">
+        <small>我保存的回答</small>
+        <p>{{ saved }}</p>
+      </div>
+      <button
+        v-if="saved && !working && !draft.trim()"
+        class="text-link ask"
+        :disabled="busy"
+        @click="emit('send', saved, true)"
+      >
+        听听知己怎么想 <MessagesSquare :size="15" />
+      </button>
+      <div v-if="working" aria-live="polite">
+        <div class="spoken" v-if="pending && pending !== saved">
+          <small>我</small>
+          <p>{{ pending }}</p>
+        </div>
+        <p class="row muted" role="status">
+          <span class="ripples" aria-hidden="true"><i /><i /><i /></span>知己在想，回复会留在这里。
+        </p>
+      </div>
+      <p v-else-if="error" class="notice" role="alert">{{ error }}</p>
+    </div>
+    <div class="talk-editor">
+      <div class="writer-line ink-field" :class="{ 'glow-frame': working }">
+        <textarea
+          ref="entry"
+          rows="2"
+          v-model="draft"
+          :disabled="working"
+          aria-label="跟知己说"
+          maxlength="4000"
+          @keydown.ctrl.enter.prevent="!$event.isComposing && send()"
+          @keydown.meta.enter.prevent="!$event.isComposing && send()"
+          :placeholder="turns.length ? '接着说…' : '你怎么想？'"
+        ></textarea>
+        <button
+          class="send solid"
+          :disabled="busy || working || !draft.trim()"
+          aria-label="发送给知己"
+          title="发送给知己 · Ctrl + Enter"
+          @click="send"
+        >
+          <ArrowUp :size="20" />
+        </button>
+      </div>
+      <div class="editor-foot row spread">
+        <small>发送后可在「成长 → 聊过」查看。{{ history ? '' : '不调取历史原文。' }}</small>
+        <button
+          v-if="handoff"
+          :disabled="!draft.trim() || working"
+          class="text-link"
+          @click="emit('handover', draft.trim())"
+          title="仅把输入框里的文字交给 Codex，确认后发送"
+        >
+          交给 Codex <ArrowUpRight :size="15" />
+        </button>
+      </div>
+    </div>
+    <slot />
+  </Dialog>
+</template>
+<style>
+.editor-foot {
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.editor-foot button {
+  font-size: 13px;
+  padding: 4px 0;
+}
+.editor-foot button:disabled {
+  opacity: 0.55;
+}
+.talk-dialog {
+  width: min(630px, 94vw);
+}
+.talk-dialog .inside {
+  height: min(770px, 88dvh);
+}
+.talk-dialog .dialog-body {
+  padding-bottom: 0;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+.talk-feed {
+  flex: 1;
+}
+.talk-feed .opening {
+  background: var(--soft);
+  padding: 16px 19px;
+  border-radius: 15px;
+  margin: 0 0 20px;
+}
+.opening > .row {
+  font-size: 13px;
+  color: var(--teal);
+}
+.opening h2 {
+  font-size: 19px;
+  font-family: var(--title);
+  margin: 9px 0;
+}
+.talk-feed details {
+  margin-top: 8px;
+}
+.talk-feed summary {
+  font-size: 13px;
+  line-height: 2;
+}
+.talk-feed small,
+.talk-editor small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.talk-feed p {
+  white-space: pre-wrap;
+  line-height: 1.85;
+}
+.talk-feed details p {
+  font-size: 14px;
+  color: var(--fade);
+  margin-top: 6px;
+}
+.spoken {
+  background: var(--tint);
+  color: var(--ink);
+  width: fit-content;
+  max-width: 90%;
+  margin: 18px 0 10px auto;
+  border-radius: 15px 15px 3px 15px;
+  padding: 12px 16px;
+}
+.spoken small,
+.friend b {
+  display: block;
+  color: var(--teal);
+  margin-bottom: 4px;
+}
+.friend {
+  margin: 18px 0 26px;
+  padding: 0 4px;
+}
+.friend b {
+  font-size: 14px;
+}
+.ask {
+  margin-left: auto;
+  min-height: 36px;
+}
+.talk-editor {
+  position: sticky;
+  bottom: 0;
+  flex-shrink: 0;
+  background: var(--surface);
+  padding: 13px 0 17px;
+  z-index: 1;
+}
+.talk-editor .writer-line {
+  position: relative;
+}
+.talk-editor textarea {
+  margin: 0 0 6px;
+  min-height: 74px;
+  padding: 12px 52px 12px 14px;
+  max-height: 29dvh;
+}
+.talk-editor .send {
+  position: absolute;
+  right: 12px;
+  bottom: 13px;
+  width: 34px;
+  height: 34px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 50%;
+}
+@media (max-width: 760px) {
+  dialog.talk-dialog {
+    width: 100vw;
+  }
+  .talk-dialog .inside {
+    height: 93dvh;
+  }
+  .talk-editor {
+    padding-bottom: calc(10px + env(safe-area-inset-bottom));
+  }
+  .talk-feed .opening {
+    padding: 13px 15px;
+  }
+  .talk-editor small {
+    font-size: 11px;
+  }
+}
+</style>

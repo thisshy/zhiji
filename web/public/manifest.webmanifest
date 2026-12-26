@@ -1,0 +1,11 @@
+{
+  "name":"知己 · 私人思考与记忆","short_name":"知己",
+  "lang":"zh-CN","start_url":"/","display":"standalone","scope":"/",
+  "description":"从自己的对话中发现值得再想一想的事。",
+  "theme_color":"#f6f7f3","background_color":"#f6f7f3",
+  "icons":[
+    {"src":"/icon-192.png","type":"image/png","sizes":"192x192"},
+    {"src":"/icon-512.png","type":"image/png","sizes":"512x512"},
+    {"src":"/mark.svg","type":"image/svg+xml","sizes":"any"}
+  ]
+}

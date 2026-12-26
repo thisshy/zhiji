@@ -1,0 +1,220 @@
+export type Page = 'today' | 'insights' | 'growth' | 'me'
+export interface Ref {
+  tid: string
+  mid: string
+  title: string
+  ts: number
+}
+export interface Hit extends Ref {
+  match?: 'text' | 'title' | 'semantic'
+  count?: number
+  text: string
+  role: string
+}
+export interface Feedback {
+  star?: boolean
+  vote?: string
+  note?: string
+  ts?: number
+}
+export interface Exchange {
+  id: string
+  text: string
+  reply: string
+  citations: Ref[]
+  ts: number
+  useAnswer: boolean
+}
+export interface Item {
+  id: string
+  title: string
+  date: string
+  ts: number
+  order: number
+  area: string
+  lead: string
+  refs: Ref[]
+  feedback: Feedback
+}
+export interface Insight extends Item {
+  talk: Exchange[]
+  kind: string
+  reason: string
+  action: string
+}
+export interface Question {
+  talk: Exchange[]
+  id: string
+  prompt: string
+  date: string
+  ts: number
+  hint: string
+  refs: Ref[]
+  answer?: { skip: boolean; text: string; ts: number }
+}
+export interface Report {
+  id: string
+  period: string
+  title: string
+  start: string
+  end: string
+  lead: string
+  ts: number
+  sections: { title: string; lead: string; refs: Ref[] }[]
+}
+export interface Day {
+  date: string
+  ts: number
+  keys: string[]
+  origin: string
+  sampleCount: number
+  totalThreads: number
+}
+export interface Prefs {
+  name: string
+  enabled: boolean
+  notify: boolean
+  time: string
+}
+export interface Profile {
+  model: string
+  effort: string
+}
+export interface ModelInfo {
+  id: string
+  name: string
+  efforts: string[]
+  defaultEffort: string
+}
+export interface Catalog {
+  configured: string
+  effort: string
+  models: ModelInfo[]
+}
+export interface Access {
+  agents: boolean
+  codexMemory: boolean
+  memoryScope: 'mine' | 'native'
+  ownMemory: boolean
+  history: boolean
+  feedback: boolean
+  writeMemory: boolean
+  keepThreads: boolean
+  actions: boolean
+}
+export interface AnalysisOptions {
+  access: Access
+  daily: Profile
+  same: boolean
+  report: Profile
+  tone: string
+  count: number
+  focus: string
+  autoReport: boolean
+  outcomes: boolean
+}
+export interface Thread {
+  id: string
+  title: string
+  owner: 'mine' | 'unknown' | 'other'
+  reason: string
+  updated: number
+  archived: boolean
+}
+export interface Message {
+  id: string
+  tid: string
+  role: string
+  text: string
+  ts: number
+}
+export interface Conversation {
+  total: number
+  thread: Thread
+  messages: Message[]
+  begin: number
+  end: number
+}
+export interface View {
+  rev: string
+  libraryRev: string
+  device: string
+  deviceName: string
+  today: string
+  version: string
+  prefs: Prefs
+  analysisOptions: AnalysisOptions
+  desktop: { background: boolean; startup: boolean }
+  lastModel: {
+    globalLoaded?: boolean
+    memoryMode?: 'mine' | 'native' | 'off'
+    memoryCount?: number
+    summaryAvailable?: boolean
+    eligible?: boolean
+    threadId?: string
+    model?: string
+    effort?: string
+    period?: string
+    at?: number
+  }
+  days: Day[]
+  insights: Insight[]
+  questions: Question[]
+  reports: Report[]
+  memories: Item[]
+  mobile: boolean
+  remoteUrl: string
+  peerUrl: string
+  mobileEnabled: boolean
+  mobileReady: boolean
+  lastScan: number
+  lastBackup: number
+  lastAnalysis: { status?: string; message?: string; at?: number; period?: string }
+  talkStatus: { id?: string; status?: string; message?: string }
+  running: Record<string, number>
+  stats: { threads: number; total: number; unknown: number; other: number; archived: number; since: number }
+  search: { backend: string; count: number; vectors: number; ready: boolean }
+}
+export class AccessDenied extends Error {}
+export async function api<T = any>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  const r = await fetch('/api/' + path, {
+    signal,
+    method: body === undefined ? 'GET' : 'POST',
+    headers: { 'X-Zhiji': '1', 'Content-Type': 'application/json' },
+    cache: 'no-store',
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  if (r.status === 401) throw new AccessDenied('此手机暂未获准访问')
+  if (!r.ok) {
+    const e = await r.json().catch(() => null)
+    throw new Error(typeof e?.detail === 'string' ? e.detail : '操作暂时未完成，请重试')
+  }
+  return await r.json()
+}
+// Keep imported records untouched. Hide clipboard spacing artifacts in previews only.
+export const preview = (s: string) =>
+  s
+    .replace(/&(?:#x20|#32|nbsp);/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+export const num = (n: number) => n.toLocaleString('zh-CN')
+export const two = (n: number) => String(n).padStart(2, '0')
+export const stamp = (ts: number) => new Date(ts * 1000)
+export const moment = (ts: number | undefined, full = false) => {
+  if (!ts) return '暂无'
+  const d = stamp(ts)
+  return (
+    (full ? d.getFullYear() + '年' : '') +
+    (d.getMonth() + 1) +
+    '月' +
+    d.getDate() +
+    '日 ' +
+    two(d.getHours()) +
+    ':' +
+    two(d.getMinutes())
+  )
+}
+export function label(iso: string, year = false) {
+  const [y, m, d] = iso.split('-')
+  return (year ? y + '年' : '') + (m ? Number(m) + '月' : '') + (d ? Number(d) + '日' : '')
+}

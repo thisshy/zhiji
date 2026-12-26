@@ -1,0 +1,96 @@
+<h1 align="center">
+  <img src="docs/media/zhiji.gif" width="68" alt="" align="absmiddle" />知己
+</h1>
+
+<p align="center"><strong>回看 Codex 对话，每天最多三条洞察。</strong></p>
+
+<p align="center">
+  <a href="docs/windows.md">安装</a> ·
+  <a href="docs/guide.md">使用指南</a> ·
+  <a href="#记忆与权限">记忆与权限</a> ·
+  <a href="CHANGELOG.md">版本记录</a>
+</p>
+
+<p align="center">
+  <a href="docs/media/day-night.gif"><img src="docs/media/day-night.gif" width="100%" alt="知己桌面首页。点击右上角的日月按钮，天文台与湖面倒影从银河夜色切换到晨光，再回到夜间。" /></a>
+  <br />
+  <sub>知己 2.0 · Windows 桌面与手机网页<br />界面实录，内容为演示样例。点击动图可放大。</sub>
+</p>
+
+## 先把星图印出来吧
+
+小舟给天文社画了三版星图，想让 Codex 帮忙挑一版配色。知己翻出了他三天前说过的一句话。
+
+> 我想做张星图，让第一次上山的同学打着红光手电也能找到北斗。
+
+第一版的星名和连线都是红色。上了山，红光手电一照，可能偏偏看不清这两样。
+
+**「今晚先印一张，关灯试试？」** 小舟看完这条洞察，决定找个第一次上山的同学试试。
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <p><strong>01　翻卡收藏</strong></p>
+      <a href="docs/media/cards.gif"><img src="docs/media/cards.gif" width="100%" alt="翻到第二条洞察，书签轻轻回弹，金色和绿色粒子向外散开。" /></a>
+      <br /><sub>滑动卡片，点一下书签。收藏时书签回弹，光点散开。</sub>
+    </td>
+    <td width="50%" valign="top">
+      <p><strong>02　回到原话</strong></p>
+      <a href="docs/media/source.gif"><img src="docs/media/source.gif" width="100%" alt="从洞察详情展开对话原文，定位到三天前提过的红光手电，再折回详情。" /></a>
+      <br /><sub>点开引用，读几句前后文。返回时，卡片还在原处。</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <p><strong>03　接着聊</strong></p>
+      <a href="docs/media/reply.gif"><img src="docs/media/reply.gif" width="100%" alt="输入框边缘亮起流光。小舟决定请新同学试用星图，知己建议把手电也交给他。" /></a>
+      <br /><sub>把想法留给自己，或发给知己，听听它怎么说。</sub>
+    </td>
+    <td width="50%" valign="top">
+      <p><strong>04　回看讨论</strong></p>
+      <a href="docs/media/activity.gif"><img src="docs/media/activity.gif" width="100%" alt="整理中的状态胶囊收成一个圆点，切换回答和聊过两个栏目后再展开。" /></a>
+      <br /><sub>在「成长」里回看讨论，轻点圆点展开进度。</sub>
+    </td>
+  </tr>
+</table>
+
+## 第一次打开
+
+1. **确认哪些对话属于你。** 在「我的 → 对话与归属」把自己的对话从「待确认」移到「我的」。也可以设置[本机归属规则](docs/windows.md#配置本机)。
+2. **找一句以前说过的话。** 按 <kbd>Ctrl</kbd> + <kbd>K</kbd> 输入关键词，切到「时间线」，按月份查看自己什么时候改过主意。
+3. **读今天的洞察。** 默认每天北京时间 09:00 整理一次，也可在「我的」手动分析。想看得更远，在「成长」生成月度或年度回顾，导出为离线 HTML。
+
+首次从源码运行请看 [Windows 安装与构建](docs/windows.md)。界面动效可在「我的 → 界面动效」切换为完整、轻柔或关闭。
+
+## 记忆与权限
+
+在「我的 → 记忆与权限」选择预设，再逐项调整。设置保存在当前电脑，点「保存设置」后生效。
+
+- **原有方式**（默认）用知己的记忆、本人对话和反馈，每次分析都用临时会话。
+- **只读参考** 额外参考能对应到本人对话的 Codex 记忆。共用账号时建议选这一项。
+- **沿用 Codex** 交给 Codex 管理记忆，在聊天列表里保留会话，方便接着聊。原生记忆可能包含同一账号下其他人的信息。
+
+<details>
+<summary><strong>展开动图，看看切换预设时哪些开关会变化</strong></summary>
+
+<p align="center"><img src="docs/media/memory.gif" width="530" alt="记忆与权限设置。切换原有方式、只读参考、沿用 Codex，并展开查看八项设置和联动说明。" /></p>
+
+保留会话会同时启用全局 `AGENTS.md`。允许 Codex 生成记忆还需要保留会话。详见[八项开关说明](docs/guide.md#记忆与权限)。
+
+</details>
+
+## 数据与隐私
+
+搜索和索引在本机完成。分析与回复会把所选材料交给当前登录的 Codex，使用它的额度。自动分析始终只读。文件和服务器任务会先进入 Codex 草稿，由你确认发送。
+
+手机通过 [Tailscale 固定链接](docs/guide.md#在手机上打开) 访问指定电脑。笔记本和台式机各自运行，[手动合并记录](docs/guide.md#两台电脑之间同步)需要另备兼容工具。
+
+---
+
+<p align="center">
+  <a href="docs/artwork.md">插画手记</a> ·
+  <a href="docs/retrieval.md">本地检索</a> ·
+  <a href="docs/guide.md#数据与隐私">数据与隐私</a> ·
+  <a href="docs/windows.md#备份与恢复">备份恢复</a> ·
+  <a href="LICENSE">MIT</a>
+</p>

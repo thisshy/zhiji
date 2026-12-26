@@ -1,0 +1,683 @@
+/* Moving selection. The second layer catches up to the first like a liquid tail. */
+.tabs,
+.switcher {
+  position: relative;
+}
+[data-liquid] {
+  isolation: isolate;
+  --liquid: var(--teal);
+  --radius: 24px;
+}
+[data-liquid] > button {
+  position: relative;
+  z-index: 1;
+}
+nav[data-liquid] {
+  --liquid: var(--tint);
+}
+.switcher[data-liquid] {
+  --liquid: var(--surface);
+  --radius: 10px;
+}
+[data-liquid]::before,
+[data-liquid]::after {
+  content: '';
+  position: absolute;
+  z-index: 0;
+  pointer-events: none;
+  top: var(--rail-y);
+  left: 0;
+  width: var(--rail-w);
+  height: var(--rail-h);
+  transform: translate3d(var(--rail-x), 0, 0);
+  border-radius: var(--radius);
+  background: var(--liquid);
+  transition:
+    transform 0.39s cubic-bezier(0.22, 1.1, 0.28, 1),
+    height 0.2s,
+    width 0.31s var(--drift);
+}
+[data-liquid]::before {
+  opacity: 0.27;
+  transition:
+    transform 0.48s cubic-bezier(0.52, 0.05, 0.23, 1),
+    width 0.42s var(--drift);
+}
+[data-liquid]::after {
+  box-shadow:
+    inset 0 1px 1px #ffffff1f,
+    0 2px 5px var(--tint-shadow);
+}
+[data-liquid] > button:is(.on, .active, [aria-pressed='true']) {
+  background: transparent !important;
+  box-shadow: none;
+}
+[data-liquid] > button[aria-pressed='true']:not(.active) {
+  color: var(--teal);
+}
+nav[data-liquid] > button.on {
+  color: var(--dark);
+}
+.tabs[data-liquid] > button.active {
+  color: var(--on-accent);
+}
+nav button.on svg,
+.hero-index b,
+.chip.picked svg,
+.switcher button[aria-pressed='true'] svg {
+  animation: bloom 0.38s var(--bounce);
+}
+@keyframes bloom {
+  from {
+    opacity: 0.45;
+    scale: 0.7;
+  }
+}
+@keyframes ink-in {
+  from {
+    opacity: 0.15;
+    translate: 0 3px;
+  }
+}
+@keyframes arrive {
+  from {
+    opacity: 0.04;
+    transform: translate3d(0, 9px, 0);
+  }
+}
+@keyframes carry {
+  from {
+    opacity: 0.1;
+    transform: perspective(950px) rotateX(-3deg) translateY(13px) scale(0.99);
+  }
+}
+@keyframes climb {
+  from {
+    opacity: 0;
+    transform: translateY(9px) scale(0.996);
+  }
+}
+@keyframes shade {
+  from {
+    background-color: transparent;
+    backdrop-filter: blur(0);
+  }
+}
+@keyframes release {
+  to {
+    background-color: transparent;
+    backdrop-filter: blur(0);
+  }
+}
+@keyframes crest {
+  0%,
+  100% {
+    opacity: 0;
+    transform: scale(0.2);
+  }
+  45% {
+    opacity: 0.95;
+    transform: scale(1.1);
+  }
+}
+@keyframes settle {
+  from {
+    transform: scale(1.043);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+@keyframes roll {
+  from {
+    opacity: 0.45;
+    transform: rotate(-38deg) scale(0.65);
+  }
+}
+@keyframes ping {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--teal) 26%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 8px transparent;
+  }
+}
+@keyframes push {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.975);
+  }
+}
+@keyframes streak {
+  from {
+    --beam: 0deg;
+  }
+  to {
+    --beam: 360deg;
+  }
+}
+@property --beam {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+[data-motion='full'] .bar {
+  animation: ink-in 0.34s var(--drift);
+}
+[data-motion='full'] .page-head {
+  animation: arrive 0.33s var(--drift);
+}
+:is(
+  .deck,
+  .daily,
+  .more,
+  .notes,
+  .tools,
+  .insight-grid > .list-card:nth-child(-n + 9),
+  .entries > .entry-row:nth-child(-n + 6),
+  .report-grid > .report:nth-child(-n + 6),
+  .calendar-layout,
+  .panel.empty
+) {
+  animation: carry 0.42s var(--drift) backwards;
+}
+.daily,
+.tools:nth-child(2),
+.list-card:nth-child(2),
+.entry-row:nth-child(2),
+.report:nth-child(2) {
+  animation-delay: 45ms;
+}
+.more,
+.list-card:nth-child(3),
+.entry-row:nth-child(3),
+.report:nth-child(3) {
+  animation-delay: 72ms;
+}
+.notes,
+.list-card:nth-child(n + 4),
+.entry-row:nth-child(n + 4),
+.report:nth-child(n + 4) {
+  animation-delay: 92ms;
+}
+:where(.sky-light i) {
+  animation: crest 2.6s ease-in-out 2 0.25s;
+}
+.sky-light i:nth-child(2) {
+  animation-delay: 1.2s;
+}
+.sky-light i:nth-child(3) {
+  animation-delay: 0.77s;
+}
+.hero .landscape,
+.letter-cover .landscape {
+  animation: settle 1.05s var(--drift);
+  transform-origin: 75% 71%;
+}
+.hero .landscape {
+  transition: scale 0.85s var(--drift);
+}
+.hero .hero-index button,
+.solid,
+.icon-btn,
+.avatar,
+.chip,
+.border-btn,
+.open-search,
+.bookmark,
+.hero-chat,
+.tabs button,
+.switcher button {
+  transition:
+    color 0.17s,
+    background-color 0.18s,
+    box-shadow 0.22s,
+    border-color 0.2s,
+    translate 0.26s var(--bounce),
+    scale 0.19s var(--bounce);
+}
+:where(
+    .solid,
+    .icon-btn,
+    .border-btn,
+    .chip,
+    .avatar,
+    .open-search,
+    .bookmark,
+    .hero-index button,
+    .hero-chat,
+    .stats button
+  ):enabled:active {
+  scale: 0.95;
+  transition-duration: 80ms;
+}
+:where(.list-card, .mini, .entry-row, .report, .calendar-report) {
+  transition:
+    box-shadow 0.33s var(--drift),
+    border-color 0.26s,
+    translate 0.36s var(--drift);
+}
+.mini .sign,
+.item-foot svg,
+.entry-row .push,
+.mini .push,
+.report .row svg,
+.source > svg,
+.setting > svg:last-child,
+.brand .join-icon,
+.sources-note svg:last-child,
+.text-link svg:last-child,
+.solid svg:last-child,
+.stats strong,
+.setting > svg:first-child,
+.daily .q-icon {
+  transition:
+    translate 0.26s var(--bounce),
+    rotate 0.33s var(--bounce),
+    scale 0.25s var(--bounce),
+    color 0.22s;
+}
+.cover {
+  transition:
+    transform 0.56s var(--drift),
+    box-shadow 0.38s;
+}
+.theme-switch svg {
+  animation: roll 0.48s var(--bounce);
+}
+.switch[type='checkbox'] {
+  transition:
+    background-color 0.2s,
+    box-shadow 0.2s;
+}
+.switch[type='checkbox']:before {
+  transition:
+    transform 0.36s var(--bounce),
+    scale 0.22s var(--drift);
+  transform-origin: left center;
+}
+.switch:checked::before {
+  transform-origin: right center;
+}
+.switch:active::before {
+  scale: 1.2 0.9;
+}
+@media (hover: hover) and (pointer: fine) {
+  .mini:hover,
+  .list-card:hover,
+  .report:hover,
+  .entry-row:hover,
+  .calendar-report:hover {
+    translate: 0 -3px;
+    box-shadow: 0 12px 28px var(--tint-shadow);
+    border-color: var(--rim);
+  }
+  .mini:hover .sign,
+  .daily:focus-within .q-icon,
+  .brand:hover .join-icon {
+    scale: 1.06;
+    rotate: -5deg;
+  }
+  .hero:hover .landscape {
+    scale: 1.015;
+  }
+  .solid:enabled:hover,
+  .border-btn:enabled:hover,
+  .open-search:hover {
+    translate: 0 -1px;
+    box-shadow: 0 5px 12px var(--tint-shadow);
+  }
+  :is(.solid, .text-link, .list-card, .entry-row, .sources-note):hover
+    :is(.lucide-arrow-right, .lucide-chevron-right),
+  .source:hover > svg,
+  .setting:hover > svg:last-child {
+    translate: 3px 0;
+  }
+  .mini:hover .lucide-arrow-up-right,
+  .report:hover .lucide-arrow-up-right {
+    translate: 2px -2px;
+  }
+  .report:hover .cover {
+    transform: rotateY(-12deg) rotateZ(-2deg) translateY(-2px);
+    box-shadow:
+      0 10px 19px #0e342221,
+      4px 2px 0 var(--rule),
+      7px 3px 0 var(--tint-deep);
+  }
+  .stats button:hover strong {
+    translate: 0 -2px;
+    scale: 1.05;
+  }
+  .setting:enabled:hover > svg:first-child {
+    scale: 1.12;
+  }
+  .avatar:hover,
+  .theme-switch:hover,
+  .hero .bookmark:hover {
+    scale: 1.065;
+  }
+  .icon-btn:hover {
+    color: var(--teal);
+  }
+}
+dialog[open]::backdrop {
+  animation: shade 0.22s ease-out;
+}
+dialog[open][data-closing]::backdrop {
+  animation: release 0.15s ease-in forwards;
+}
+dialog[data-closing] .inside {
+  pointer-events: none;
+}
+dialog[open] {
+  transition:
+    scale 0.23s var(--drift),
+    translate 0.23s var(--drift);
+}
+dialog[open]:has(~ dialog[open]) {
+  scale: 0.972;
+  translate: 0 -9px;
+}
+.inside .hint-content,
+.written,
+.daily .hint-content,
+.phone-card,
+.local-find,
+.preferences > .setting,
+.preferences > .caption,
+.actions,
+.response textarea,
+.report-block,
+.journey-list,
+.jump-links,
+.source-list,
+.history-track,
+details[open] > :not(summary) {
+  animation: arrive 0.27s var(--drift);
+}
+.omnibox .found > .result:nth-child(-n + 5) {
+  animation: ink-in 0.2s var(--drift);
+}
+.calendar-grid .selected {
+  animation: ping 0.53s var(--drift);
+}
+.talk-feed > .pair:last-child .friend,
+.talk-feed > .spoken,
+.talk-feed .pair:last-child .spoken {
+  animation: push 0.35s var(--drift);
+}
+.talk-feed .pair:last-child .friend {
+  animation-delay: 65ms;
+  animation-fill-mode: backwards;
+}
+:is(.reader .message.focus, .reader mark) {
+  animation: ink-in 0.3s var(--drift);
+}
+.result,
+.source,
+.journey-link,
+.setting,
+.memory-teaser,
+.library-row button {
+  transition:
+    background-color 0.16s,
+    color 0.15s,
+    box-shadow 0.18s;
+}
+.dust {
+  position: fixed;
+  z-index: 100;
+  pointer-events: none;
+}
+dialog .dust {
+  position: absolute;
+}
+.dust i {
+  position: absolute;
+  left: -2px;
+  top: -2px;
+  width: 4px;
+  height: 4px;
+  background: var(--teal);
+  border-radius: 50%;
+  opacity: 0;
+}
+.dust i:nth-child(3n) {
+  background: var(--spark);
+  border-radius: 2px;
+  width: 5px;
+  height: 5px;
+  rotate: 45deg;
+}
+.dust i:nth-child(3n + 1) {
+  background: var(--focus);
+  width: 3px;
+  height: 3px;
+}
+/* A narrow masked border, never a full-canvas effect. */
+@supports (mask-composite: exclude) {
+  .glow-frame:after,
+  .ink-field:focus-within:after,
+  .main-search:focus-within:after {
+    position: absolute;
+    content: '';
+    inset: 0;
+    pointer-events: none;
+    border-radius: inherit;
+    z-index: 3;
+    padding: 1.5px;
+    background: conic-gradient(
+      from var(--beam),
+      transparent 9%,
+      var(--focus) 22%,
+      var(--reflection) 27%,
+      transparent 32%,
+      transparent 57%,
+      var(--teal) 72%,
+      transparent 83%
+    );
+    mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    animation: streak 2.8s linear infinite;
+  }
+  .main-search {
+    position: relative;
+  }
+  .ink-field:focus-within:not(.glow-frame):after,
+  .main-search:focus-within:after {
+    animation: streak 1.55s var(--drift) 1;
+  }
+  .ink-field:not(.glow-frame):after,
+  .main-search:after {
+    opacity: 0.72;
+  }
+}
+@media (max-width: 760px) {
+  dialog[open]:has(~ dialog[open]) {
+    transform-origin: 50% 100%;
+    translate: 0 -21px;
+  }
+}
+
+/* Two halves meet on a horizon. Only the landscape reflects, type stays upright. */
+::view-transition-group(*) {
+  animation-duration: 0.58s;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  mix-blend-mode: normal;
+}
+::view-transition-old(root) {
+  animation: none;
+}
+::view-transition-new(root) {
+  animation: open-sky 0.58s cubic-bezier(0.54, 0.01, 0.16, 1) both;
+}
+::view-transition-group(ridge),
+::view-transition-group(lake) {
+  z-index: 20;
+}
+::view-transition-new(ridge) {
+  animation: reflection 0.58s cubic-bezier(0.54, 0.01, 0.16, 1) both;
+}
+::view-transition-new(lake) {
+  animation: reflection-back 0.58s cubic-bezier(0.54, 0.01, 0.16, 1) both;
+}
+::view-transition-old(lake),
+::view-transition-old(ridge) {
+  display: none;
+}
+@keyframes open-sky {
+  0% {
+    clip-path: inset(50% 0% 50% 0%);
+  }
+  100% {
+    clip-path: inset(0% 0% 0% 0%);
+  }
+}
+.mirror-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+}
+.mirror-veil i {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 50%;
+}
+.mirror-veil i + i {
+  top: 50%;
+}
+.mirror-veil i:before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(to top, var(--reflection), transparent 3%),
+    var(--view) 85% 72% / cover no-repeat;
+  mask: linear-gradient(transparent 8%, black 83%, #000a 95%, transparent);
+}
+.mirror-veil i + i:before {
+  scale: 1 -1;
+}
+.mirror-veil[data-snapshot] i:first-child {
+  view-transition-name: ridge;
+}
+.mirror-veil[data-snapshot] i + i {
+  view-transition-name: lake;
+}
+.mirror-veil:not([data-snapshot]) i {
+  animation: reflection 0.58s cubic-bezier(0.54, 0.01, 0.16, 1) both;
+}
+.mirror-veil:not([data-snapshot]) i + i {
+  animation-name: reflection-back;
+}
+@keyframes reflection {
+  0% {
+    opacity: 0.59;
+    translate: 0 0;
+  }
+  100% {
+    opacity: 0;
+    translate: 0 -100%;
+  }
+}
+@keyframes reflection-back {
+  0% {
+    opacity: 0.59;
+    translate: 0 0;
+  }
+  100% {
+    opacity: 0;
+    translate: 0 100%;
+  }
+}
+[data-motion='soft']
+  :is(
+    .bar,
+    .page-head,
+    .deck,
+    .daily,
+    .notes,
+    .more,
+    .panel,
+    .entry,
+    .hero .landscape,
+    .join-icon *,
+    .phone-card,
+    .talk-feed *,
+    .hint-content,
+    .preferences > .setting
+  ) {
+  animation-name: soften;
+  animation-duration: 0.15s;
+  animation-delay: 0s;
+  animation-iteration-count: 1;
+}
+@keyframes soften {
+  from {
+    opacity: 0.8;
+  }
+}
+[data-motion='soft'] *:not(.spin),
+[data-motion='soft'] *::before,
+[data-motion='soft'] *::after {
+  transition-duration: 0.12s !important;
+  transition-timing-function: ease !important;
+}
+[data-motion='soft'] :is(.glow-frame, .ink-field, .main-search):after,
+[data-motion='soft'] .sky-light,
+[data-motion='soft'] .mirror-veil,
+[data-motion='off'] .mirror-veil {
+  display: none;
+}
+[data-motion='soft'] .report .cover {
+  transform: none;
+}
+[data-motion='off'] *,
+[data-motion='off'] *::before,
+[data-motion='off'] *::after,
+[data-motion='off'] dialog::backdrop {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+:is([data-motion='off'], [data-motion='soft'])
+  :is(
+    .mini,
+    .report,
+    .entry-row,
+    .list-card,
+    .cover,
+    .hero .landscape,
+    .icon-btn,
+    .sign,
+    .solid,
+    .stats strong,
+    .brand .join-icon,
+    .avatar,
+    dialog[open],
+    .q-icon,
+    button,
+    button svg,
+    button img
+  ):not(nav) {
+  translate: none !important;
+  rotate: none !important;
+  scale: none !important;
+}
+[data-motion='off'] .report .cover {
+  transform: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}

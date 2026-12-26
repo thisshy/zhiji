@@ -1,0 +1,1472 @@
+<script setup lang="ts">
+import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
+import {
+  Brain,
+  Waves,
+  Sun,
+  Compass,
+  Leaf,
+  UserRound,
+  RefreshCw,
+  MonitorSmartphone,
+  ChevronRight,
+  ArrowRight,
+  Bookmark,
+  Search,
+  Check,
+  ArrowUpRight,
+  PencilLine,
+  Clock3,
+  NotebookPen,
+  Archive,
+  Laptop,
+  Monitor,
+  Smartphone,
+  Copy,
+  NotebookTabs,
+  ThumbsUp,
+  ThumbsDown,
+  LoaderCircle,
+  ShieldCheck,
+  Download,
+  SlidersHorizontal,
+  Moon,
+  MessagesSquare,
+} from 'lucide-vue-next'
+import { api, AccessDenied, stamp, moment, label, num } from './model'
+import type { View, Insight, Item, Question, Page, Thread, Ref, Feedback, Profile, Catalog } from './model'
+import { theme, themes, setTheme, dark } from './appearance'
+import { answerText, editAnswer, clearDrafts, discard, hasDraft } from './drafts'
+import { insightIcon, accent } from './insights'
+import { description, mismatch } from './models'
+import ZhiMark from './ZhiMark.vue'
+import Arrival from './Arrival.vue'
+import StatusIsland from './StatusIsland.vue'
+import { levels, level, motion, setMotion, burst } from './motion'
+import ModelPicker from './ModelPicker.vue'
+import Preferences from './Preferences.vue'
+import Landscape from './Landscape.vue'
+import Dialog from './Dialog.vue'
+import Sources from './Sources.vue'
+import Today from './Today.vue'
+import Talk from './Talk.vue'
+import Reader from './Reader.vue'
+import Calendar from './Calendar.vue'
+import SearchPanel from './SearchPanel.vue'
+
+type Panel =
+  | ''
+  | 'link'
+  | 'codex'
+  | 'insight'
+  | 'memory'
+  | 'history'
+  | 'sources'
+  | 'settings'
+  | 'report'
+  | 'newreport'
+  | 'question'
+  | 'confirm'
+const nav = [
+  { id: 'today', title: '今天', icon: Sun },
+  { id: 'insights', title: '洞察', icon: Compass },
+  { id: 'growth', title: '成长', icon: Leaf },
+  { id: 'me', title: '我的', icon: UserRound },
+] as const
+const panelNames: Record<Panel, string> = {
+  '': '',
+  link: '手机访问',
+  codex: '在 Codex 中继续',
+  insight: '洞察详情',
+  memory: '长期记忆',
+  history: '对话与归属',
+  sources: '这期引用的原话',
+  settings: '偏好设置',
+  report: '私人回顾',
+  newreport: '生成回顾',
+  question: '那次提问',
+  confirm: '更新今日内容',
+}
+const owners = { mine: '我的', unknown: '待确认', other: '其他人' }
+const codexSessions = ref<{ id: string; title: string }[]>([])
+const taskText = ref('')
+const loadingSessions = ref(false)
+async function loadSessions() {
+  loadingSessions.value = true
+  try {
+    codexSessions.value = await api('codex-sessions')
+  } catch (e) {
+    fail(e)
+  } finally {
+    loadingSessions.value = false
+  }
+}
+async function codexOpen(text = '', threadId = '') {
+  if (busy.value || s.value?.mobile) return
+  busy.value = true
+  try {
+    await api('codex-open', { text, threadId })
+    notify(threadId ? '已请求打开 Codex 会话' : '已交给 Codex，确认内容后发送即可')
+  } catch (e) {
+    fail(e)
+  } finally {
+    busy.value = false
+  }
+}
+const page = ref<Page>('today'),
+  modal = ref<Panel>('')
+const s = ref<View>(),
+  selected = ref(''),
+  actualDay = ref(''),
+  now = ref(new Date())
+const error = ref(''),
+  toast = ref('')
+const feedbackText = ref(''),
+  editNote = ref(false),
+  busy = ref(false),
+  isAnalyzing = ref(false)
+const tab = ref('全部'),
+  find = ref(''),
+  timeline = ref('日历'),
+  calendarDate = ref(''),
+  asOf = ref(''),
+  dateMode = ref('月度')
+const profiles = ref<Thread[]>([]),
+  ownership = ref<keyof typeof owners>('mine'),
+  picks = ref<string[]>([])
+const query = ref('')
+const finder = ref(false),
+  initialSearch = ref(''),
+  target = ref<Ref | Thread>(),
+  highlight = ref('')
+const discussionId = ref('')
+const subjects = computed(() => [...(s.value?.insights || []), ...(s.value?.questions || [])])
+const discussed = computed(() =>
+  subjects.value.filter((item) => item.talk.length).sort((a, b) => b.talk.at(-1)!.ts - a.talk.at(-1)!.ts),
+)
+const currentTopic = computed(() => subjects.value.find((t) => t.id === discussionId.value))
+const pendingTurn = ref<{ id: string; text: string }>()
+const starting = ref(false)
+function discuss(id: string) {
+  toast.value = ''
+  discussionId.value = id
+}
+async function talk(text: string, useAnswer = false) {
+  const item = currentTopic.value
+  if (!item || starting.value || s.value?.running.talk || !text.trim()) return
+  starting.value = true
+  pendingTurn.value = { id: item.id, text }
+  try {
+    await api('talk', { id: item.id, text, useAnswer, last: item.talk.at(-1)?.id || '' })
+    await refresh()
+  } catch (e) {
+    pendingTurn.value = undefined
+    fail(e)
+  } finally {
+    starting.value = false
+  }
+}
+const daySources = computed(() => {
+  const v = s.value
+  const day = v?.days.find((d) => d.date === actualDay.value)
+  if (!v || !day) return []
+  const refs = [...v.insights, ...v.questions, ...v.memories]
+    .filter((i) => day.keys.includes(i.id))
+    .flatMap((i) => i.refs)
+  return [...new Map(refs.map((r) => [r.mid, r])).values()]
+})
+const phoneLink = ref<{ url: string; qr: string }>(),
+  settingsTab = ref('常规')
+const choice = ref<Profile>({ model: '', effort: 'medium' }),
+  catalog = ref<Catalog>(),
+  modelsLoading = ref(false),
+  modelIssue = ref('')
+let modelRequest = 0
+async function loadModels() {
+  const n = ++modelRequest
+  modelsLoading.value = true
+  modelIssue.value = ''
+  try {
+    const result = await api<Catalog>('models')
+    if (n === modelRequest) catalog.value = result
+  } catch (e) {
+    if (n !== modelRequest) return
+    if (e instanceof AccessDenied) {
+      denyAccess()
+      return
+    }
+    modelIssue.value =
+      e instanceof Error && e.message !== 'Failed to fetch' ? e.message : '模型列表暂时无法读取。'
+  } finally {
+    if (n === modelRequest) modelsLoading.value = false
+  }
+}
+let refreshTimer = 0,
+  toastTimer = 0,
+  clock = 0,
+  refreshSeq = 0
+const currentItem = computed(
+  () =>
+    [...(s.value?.insights || []), ...(s.value?.memories || [])].find((v) => v.id === selected.value) as
+      Insight | undefined,
+)
+const openedReport = computed(() => s.value?.reports.find((r) => r.id === selected.value))
+const currentQuestion = computed(() => s.value?.questions.find((q) => q.id === selected.value))
+const filtered = computed(
+  () =>
+    s.value?.insights.filter(
+      (i) =>
+        (tab.value === '全部' || (tab.value === '已收藏' ? i.feedback.star : i.area === tab.value)) &&
+        (i.title + i.lead + i.reason + i.action + (i.feedback.note || ''))
+          .toLowerCase()
+          .includes(find.value.trim().toLowerCase()),
+    ) ?? [],
+)
+const areas = computed(() => ['全部', '已收藏', ...new Set(s.value?.insights.map((i) => i.area) ?? [])])
+const listing = computed(() =>
+  profiles.value.filter(
+    (t) => t.owner === ownership.value && t.title.toLowerCase().includes(query.value.trim().toLowerCase()),
+  ),
+)
+const name = computed(() => s.value?.prefs.name || '朋友')
+const modalDraft = computed({
+  get: () => (currentQuestion.value ? answerText(currentQuestion.value) : ''),
+  set: (t) => {
+    if (currentQuestion.value) editAnswer(currentQuestion.value, t)
+  },
+})
+const analyzing = computed(() => !!s.value?.running.analysis || isAnalyzing.value)
+const replyHistory = computed(() => s.value?.questions.filter((x) => x.answer?.text) ?? [])
+function openFinder(value = '') {
+  if (!s.value || target.value) return
+  close()
+  initialSearch.value = value
+  finder.value = true
+}
+function shortcuts(e: KeyboardEvent) {
+  if (e.isComposing || e.altKey || !s.value || modal.value || target.value || currentTopic.value) return
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault()
+    if (finder.value) finder.value = false
+    else openFinder()
+  }
+}
+function searchDestination(to: 'calendar' | 'saved' | 'history') {
+  finder.value = false
+  if (to === 'saved') openInsights('已收藏')
+  if (to === 'calendar') openCalendar()
+  if (to === 'history') openLibrary('mine')
+}
+function openCalendar(date = '') {
+  calendarDate.value = date
+  timeline.value = '日历'
+  goto('growth')
+}
+function openInsights(value = '全部') {
+  find.value = ''
+  tab.value = value
+  goto('insights')
+}
+function showDay(iso: string) {
+  actualDay.value = iso
+  goto('today')
+}
+function jump(t: Ref | Thread, term = '') {
+  target.value = t
+  highlight.value = term
+}
+function readerFail(e: unknown) {
+  target.value = undefined
+  fail(e)
+}
+function denyAccess() {
+  ++refreshSeq
+  error.value = '这台电脑暂未允许本手机访问。请检查 Tailscale 和电脑上「我的 → 手机访问」的开关。'
+  s.value = undefined
+  profiles.value = []
+  picks.value = []
+  finder.value = false
+  target.value = undefined
+  discussionId.value = ''
+  pendingTurn.value = undefined
+  ++modelRequest
+  catalog.value = undefined
+  modelsLoading.value = false
+  query.value = find.value = initialSearch.value = feedbackText.value = ''
+  clearDrafts()
+  close()
+  goto('today')
+}
+const warning = ref(false)
+const activity = computed(() => {
+  if (s.value?.running.talk) return '知己正在回复'
+  if (analyzing.value) return s.value?.lastAnalysis.period ? '正在写回顾' : '正在整理今天的洞察'
+  if (s.value?.running.refresh) return '正在读取本机对话'
+  return ''
+})
+function notify(v: string, problem = false) {
+  warning.value = problem
+  window.clearTimeout(toastTimer)
+  toast.value = v
+  toastTimer = window.setTimeout(() => (toast.value = ''), 3200)
+}
+function fail(e: unknown) {
+  if (e instanceof AccessDenied) {
+    denyAccess()
+    return
+  }
+  notify(
+    e instanceof Error && e.message !== 'Failed to fetch' ? e.message : '暂时连不上电脑，请检查网络',
+    true,
+  )
+}
+function openLibrary(scope: keyof typeof owners) {
+  ownership.value = scope
+  open('history')
+}
+function openMemories() {
+  timeline.value = '记忆'
+  goto('growth')
+}
+function periodMode(mode: string) {
+  dateMode.value = mode
+  asOf.value = s.value!.today.slice(0, mode === '月度' ? 7 : 4)
+}
+function goto(p: Page) {
+  if (!isAnalyzing.value) toast.value = ''
+  page.value = p
+  finder.value = false
+  close()
+  window.scrollTo({ top: 0, behavior: 'instant' })
+  document.title = '知己 · ' + nav.find((n) => n.id === p)?.title
+}
+function open(t: Panel | 'talk', id = '') {
+  if (t === 'talk') {
+    discuss(id)
+    return
+  }
+  toast.value = ''
+  selected.value = id
+  modal.value = t
+  editNote.value = false
+  feedbackText.value = currentItem.value?.feedback?.note || ''
+  if (t === 'history') {
+    query.value = ''
+    picks.value = []
+    profiles.value = []
+    loadThreads()
+  }
+  if (t === 'settings') settingsTab.value = id || '常规'
+  if (s.value && (t === 'settings' || t === 'newreport' || t === 'confirm')) {
+    const opts = s.value.analysisOptions
+    choice.value = { ...(t === 'newreport' && !opts.same ? opts.report : opts.daily) }
+    loadModels()
+  }
+  if (t === 'codex') loadSessions()
+  if (t === 'link') {
+    phoneLink.value = undefined
+    getPhoneLink()
+  }
+  if (t === 'newreport') {
+    dateMode.value = '月度'
+    asOf.value = s.value!.today.slice(0, 7)
+  }
+}
+
+function close() {
+  modal.value = ''
+  selected.value = ''
+  phoneLink.value = undefined
+}
+watch(ownership, () => {
+  picks.value = []
+  query.value = ''
+})
+async function refresh(poll = false) {
+  const n = ++refreshSeq
+  try {
+    const old = s.value,
+      v = await api<View & { unchanged?: boolean }>('state' + (poll && old?.rev ? '?since=' + old.rev : ''))
+    if (n !== refreshSeq) return
+    error.value = ''
+    if (v.unchanged) return
+    s.value = v
+    if (!v.running.talk) {
+      if (old?.running.talk && v.talkStatus.status === 'error' && discussionId.value !== v.talkStatus.id)
+        notify('这次没有收到回复，点开原来的话题可以重试。', true)
+      if (old?.running.talk && v.talkStatus.status === 'done' && discussionId.value !== v.talkStatus.id)
+        notify('知己回你了，在「成长 → 聊过」里。')
+      pendingTurn.value = undefined
+    }
+    if (discussionId.value && !currentTopic.value) discussionId.value = ''
+    if (old && old.libraryRev !== v.libraryRev) {
+      if (modal.value === 'history') loadThreads()
+      if (target.value) {
+        const current = target.value
+        const tid = 'tid' in current ? current.tid : current.id
+        api<Thread[]>('library')
+          .then((rows) => {
+            if (target.value === current && !rows.some((t) => t.id === tid && t.owner === 'mine'))
+              target.value = undefined
+          })
+          .catch(readerFail)
+      }
+    }
+    if (
+      ((modal.value === 'insight' || modal.value === 'memory') && !currentItem.value) ||
+      (modal.value === 'report' && !openedReport.value) ||
+      (modal.value === 'question' && !currentQuestion.value)
+    )
+      close()
+    if (!areas.value.includes(tab.value)) tab.value = '全部'
+    if (
+      !actualDay.value ||
+      (!v.days.some((d) => d.date === actualDay.value) && actualDay.value !== v.today) ||
+      old?.today !== v.today
+    )
+      actualDay.value = v.today
+    if (
+      v.lastAnalysis.at &&
+      v.lastAnalysis.at !== old?.lastAnalysis.at &&
+      old &&
+      !v.running.analysis &&
+      v.lastAnalysis.status !== 'working'
+    ) {
+      notify(v.lastAnalysis.message || '已更新', v.lastAnalysis.status === 'error')
+      if (v.lastAnalysis.period && v.lastAnalysis.status === 'ok') {
+        timeline.value = '回顾'
+      }
+    }
+  } catch (e) {
+    if (e instanceof AccessDenied) {
+      denyAccess()
+    } else error.value = '还没有连上知己。请确认电脑已开机，手机已连接 Tailscale。'
+  }
+}
+async function submit(path: string, data: unknown, done?: () => void, message = '') {
+  if (busy.value) return
+  busy.value = true
+  try {
+    await api(path, data)
+    await refresh()
+    if (s.value && message) notify(message)
+    done?.()
+  } catch (e) {
+    fail(e)
+  } finally {
+    busy.value = false
+  }
+}
+async function getPhoneLink() {
+  try {
+    const link = await api('mobile-link')
+    if (modal.value === 'link') phoneLink.value = link
+  } catch (e) {
+    fail(e)
+  }
+}
+async function copyLink() {
+  const address = phoneLink.value?.url
+  if (!address) return
+  try {
+    await navigator.clipboard.writeText(address)
+    notify('已复制手机访问地址')
+  } catch {
+    notify('请选中地址复制', true)
+  }
+}
+function togglePhone() {
+  const enabled = !s.value?.mobileEnabled
+  submit('mobile-access', { enabled }, undefined, enabled ? '已允许这台手机直接访问' : '已暂停手机访问')
+}
+function respond(q: Question, skip: boolean, send = false) {
+  const text = skip ? '' : answerText(q).trim()
+  if ((!text && !skip) || (skip && hasDraft(q))) return
+  submit(
+    'answer',
+    { question: q.id, text, skip },
+    () => {
+      discard(q)
+      if (modal.value === 'question' && selected.value === q.id) close()
+      if (send && !skip) {
+        discuss(q.id)
+        void talk(text, true)
+      }
+    },
+    skip ? '已跳过，可随时再答' : send ? '' : '回答已保存到成长记录',
+  )
+}
+function mark(item: Item, changes: Partial<Feedback>, message = '', after?: () => void) {
+  const f = { ...item.feedback, ...changes }
+  submit(
+    'feedback',
+    { id: item.id, vote: f.vote || '', star: !!f.star, note: f.note || '' },
+    () => {
+      editNote.value = false
+      after?.()
+    },
+    message,
+  )
+}
+async function loadThreads() {
+  try {
+    const threads = await api<Thread[]>('library')
+    if (modal.value === 'history' && s.value) profiles.value = threads
+  } catch (e) {
+    fail(e)
+  }
+}
+async function assign(owner: keyof typeof owners) {
+  if (!picks.value.length) return
+  await submit(
+    'identity',
+    { ids: picks.value, owner },
+    () => {
+      picks.value = []
+      loadThreads()
+    },
+    '已调整对话归属',
+  )
+}
+async function run(period = '') {
+  isAnalyzing.value = true
+  await submit('analyze', { period, profile: choice.value }, () => {
+    close()
+    if (period) {
+      goto('growth')
+      timeline.value = '回顾'
+    } else {
+      actualDay.value = s.value!.today
+      goto('today')
+    }
+  })
+  isAnalyzing.value = false
+}
+async function refreshLocal() {
+  await submit('refresh', {})
+}
+
+function review(t: Thread) {
+  if (t.owner === 'mine' && !picks.value.length) {
+    jump(t)
+    return
+  }
+  select(t.id)
+}
+function select(id: string) {
+  picks.value = picks.value.includes(id) ? picks.value.filter((i) => i !== id) : [...picks.value, id]
+}
+function star(i: Item, event: MouseEvent) {
+  const target = event.currentTarget as HTMLElement
+  const released = !!i.feedback.star
+  mark(i, { star: !released }, released ? '已取消收藏' : '已收藏', () => burst(target, released))
+}
+function record(t: Item) {
+  open(t.id.startsWith('memory:') ? 'memory' : 'insight', t.id)
+}
+function refreshLoop() {
+  window.clearTimeout(refreshTimer)
+  refreshTimer = window.setTimeout(
+    async () => {
+      if (!document.hidden) await refresh(true)
+      refreshLoop()
+    },
+    error.value ? 6500 : s.value && Object.keys(s.value.running).length ? 2300 : 26000,
+  )
+}
+watch(() => Object.keys(s.value?.running || {}).length, refreshLoop)
+function regain() {
+  if (!document.hidden) refresh(true)
+}
+function openPhoneLink() {
+  if (location.hash !== '#link' || !s.value || s.value.mobile) return
+  history.replaceState(null, '', location.pathname)
+  target.value = undefined
+  finder.value = false
+  open('link')
+}
+onMounted(async () => {
+  const hash = location.hash
+  if (hash && hash !== '#link') history.replaceState(null, '', location.pathname)
+  await refresh()
+  window.addEventListener('hashchange', openPhoneLink)
+  openPhoneLink()
+  refreshLoop()
+  clock = window.setInterval(() => (now.value = new Date()), 30000)
+  document.addEventListener('visibilitychange', regain)
+  document.addEventListener('keydown', shortcuts)
+  window.addEventListener('online', regain)
+})
+onUnmounted(() => {
+  clearTimeout(refreshTimer)
+  clearTimeout(toastTimer)
+  clearInterval(clock)
+  document.removeEventListener('keydown', shortcuts)
+  window.removeEventListener('online', regain)
+  window.removeEventListener('hashchange', openPhoneLink)
+  document.removeEventListener('visibilitychange', regain)
+})
+</script>
+
+<template>
+  <Arrival v-if="!s" :busy="busy" :error="error" @retry="refresh()" />
+  <template v-else>
+    <header class="top">
+      <div class="frame bar">
+        <button class="brand" @click="showDay(s.today)"><ZhiMark /><b>知己</b></button>
+        <nav v-liquid aria-label="主导航">
+          <button
+            v-for="n in nav"
+            :key="n.id"
+            :class="{ on: page === n.id }"
+            :aria-current="page === n.id ? 'page' : undefined"
+            @click="n.id === 'today' ? showDay(s.today) : goto(n.id)"
+          >
+            <component :is="n.icon" :size="18" />{{ n.title }}
+          </button>
+        </nav>
+        <div class="row top-end">
+          <button
+            class="open-search row"
+            aria-label="搜索全部记录"
+            title="搜索全部记录  Ctrl K"
+            aria-keyshortcuts="Control+k Meta+k"
+            @click="openFinder()"
+          >
+            <Search :size="17" /><span>搜索</span><kbd>Ctrl K</kbd>
+          </button>
+          <button
+            class="icon-btn theme-switch"
+            :aria-label="dark ? '切换到日间' : '切换到夜间'"
+            :title="dark ? '切换到日间' : '切换到夜间'"
+            @click="setTheme(dark ? 'light' : 'dark')"
+          >
+            <component :is="dark ? Sun : Moon" :size="19" />
+          </button>
+          <button class="avatar" aria-label="个人设置" @click="goto('me')">{{ name.slice(0, 1) }}</button>
+        </div>
+      </div>
+    </header>
+    <main class="frame" v-fold="nav.findIndex((n) => n.id === page)">
+      <button class="notice" v-if="error" @click="refresh()">{{ error }} 点击重试</button>
+      <Today
+        v-if="page === 'today'"
+        :state="s"
+        :date="actualDay"
+        :hour="now.getHours()"
+        :analyzing="analyzing"
+        :busy="busy"
+        @date="actualDay = $event"
+        @calendar="openCalendar(actualDay)"
+        @all="openInsights()"
+        @memory="openMemories"
+        @analyze="s.analysisOptions.access.history ? open('confirm') : open('settings', '记忆与权限')"
+        @question="open('question', $event.id)"
+        @open="record"
+        @star="star"
+        @talk="discuss"
+        @respond="respond"
+        @sources="open('sources')"
+      />
+
+      <div v-if="page === 'insights'" class="page insights">
+        <div class="page-head">
+          <div>
+            <h1>洞察</h1>
+            <p>
+              {{ s.insights.length }} 条洞察<span class="sep">·</span
+              >{{ s.insights.filter((i) => i.feedback.star).length }} 条已收藏
+            </p>
+          </div>
+          <label class="search"
+            ><Search /><input v-model="find" placeholder="搜索洞察" aria-label="搜索洞察"
+          /></label>
+        </div>
+        <div class="tabs" v-liquid>
+          <button
+            v-for="t in areas"
+            :key="t"
+            :aria-pressed="t === tab"
+            :class="{ active: t === tab }"
+            @click="tab = t"
+          >
+            <Bookmark v-if="t === '已收藏'" :size="15" />{{ t }}
+          </button>
+        </div>
+        <div class="insight-grid" v-fold="areas.indexOf(tab)">
+          <article v-for="i in filtered" :key="i.id" class="panel list-card">
+            <div class="row">
+              <span class="sign" :class="accent(i)"><component :is="insightIcon(i)" :size="20" /></span
+              ><span class="sub">{{ i.area }} · {{ i.kind }}</span>
+              <button
+                :aria-label="i.feedback.star ? '取消收藏' : '收藏'"
+                :class="{ saved: i.feedback.star }"
+                :disabled="busy"
+                class="push icon-btn"
+                @click="star(i, $event)"
+                :aria-pressed="!!i.feedback.star"
+              >
+                <Bookmark :fill="i.feedback.star ? 'currentColor' : 'none'" :size="18" />
+              </button>
+            </div>
+            <button class="left-text" @click="record(i)">
+              <h3>{{ i.title }}</h3>
+              <p>{{ i.lead }}</p>
+            </button>
+            <button class="row spread item-foot" @click="record(i)">
+              <span>{{ label(i.date, true) }} · {{ i.refs.length }} 处依据</span><ArrowRight :size="18" />
+            </button>
+          </article>
+        </div>
+        <p v-if="!filtered.length" class="panel empty">
+          {{ tab === '已收藏' ? '点击洞察旁的书签，就能在这里找到它。' : '没有符合条件的洞察。' }}
+        </p>
+      </div>
+
+      <div v-if="page === 'growth'" class="page growth">
+        <div class="page-head">
+          <div>
+            <h1>成长</h1>
+            <p>
+              {{ num(s.stats.threads) }} 个对话<span class="sep">·</span>{{ s.reports.length }} 份回顾<span
+                class="sep"
+                >·</span
+              >{{ replyHistory.length }} 次回答
+            </p>
+          </div>
+          <button
+            class="solid"
+            @click="s.analysisOptions.access.history ? open('newreport') : open('settings', '记忆与权限')"
+            :disabled="analyzing"
+          >
+            <NotebookPen :size="17" />{{ analyzing ? '正在整理' : '生成回顾' }}
+          </button>
+        </div>
+        <div class="tabs" v-liquid>
+          <button
+            v-for="t in ['日历', '聊过', '回顾', '记忆', '回答', '反馈']"
+            :key="t"
+            :aria-pressed="timeline === t"
+            :class="{ active: timeline === t }"
+            @click="timeline = t"
+          >
+            {{ t }}
+          </button>
+        </div>
+        <Calendar
+          v-if="timeline === '日历'"
+          :state="s"
+          :date="calendarDate"
+          @change="calendarDate = $event"
+          @jump="jump"
+          @fail="fail"
+          @day="showDay"
+          @report="open('report', $event)"
+        />
+        <div v-if="timeline === '回顾'" class="report-grid">
+          <button v-for="r in s.reports" :key="r.id" class="panel report" @click="open('report', r.id)">
+            <div class="cover">
+              <Landscape />
+              <div>
+                <strong>{{ r.period.slice(0, 4) }}</strong><span>{{
+                  r.period.length === 4 ? '年度回忆录' : Number(r.period.slice(5)) + ' 月回顾'
+                }}</span>
+              </div>
+            </div>
+            <div>
+              <div class="row spread">
+                <span class="kicker">{{
+                  r.period.length === 4 ? '年度回忆录' : '月度回顾'
+                }}</span><ArrowUpRight :size="18" />
+              </div>
+              <h2>{{ r.title }}</h2>
+              <p>{{ r.lead }}</p>
+            </div>
+          </button>
+          <p v-if="!s.reports.length" class="panel empty">
+            选择一个月或一年，从那段时间的对话中生成第一份回顾。
+          </p>
+        </div>
+        <div v-if="timeline === '记忆'" class="entries">
+          <p class="muted">
+            {{
+              s.analysisOptions.access.ownMemory
+                ? '点开一条记忆核对依据，确认后可用于后续分析。'
+                : '已暂停使用知己的长期记忆。以前的记录保留在这里。'
+            }}
+          </p>
+          <button class="panel entry-row" v-for="i in s.memories" :key="i.id" @click="record(i)">
+            <div class="row">
+              <span class="tag">{{
+                i.feedback.vote === 'agree' ? '已确认' : i.feedback.vote === 'disagree' ? '已否认' : '待确认'
+              }}</span><span class="sub">{{ label(i.date, true) }}</span
+              ><ChevronRight class="push" />
+            </div>
+            <h3>{{ i.title }}</h3>
+            <p>{{ i.feedback.note || i.lead }}</p>
+          </button>
+          <p v-if="!s.memories.length" class="panel empty">出现新的长期目标或明确偏好时，知己会请你确认。</p>
+        </div>
+        <div v-if="timeline === '聊过'" class="entries">
+          <button v-for="t in discussed" :key="t.id" class="panel entry-row" @click="discuss(t.id)">
+            <div class="row">
+              <MessagesSquare :size="16" /><span class="sub"
+                >{{ moment(t.talk.at(-1)?.ts, true) }} · {{ t.talk.length }} 轮</span
+              ><ChevronRight class="push" />
+            </div>
+            <h3>{{ 'prompt' in t ? t.prompt : t.title }}</h3>
+            <p class="clamp">{{ t.talk.at(-1)?.reply }}</p>
+          </button>
+          <p v-if="!discussed.length" class="panel empty">
+            从一条洞察或以前写下的回答开始聊，之后可以从这里接着说。
+          </p>
+        </div>
+        <div v-if="timeline === '回答'" class="entries">
+          <button
+            class="panel entry-row"
+            v-for="q in replyHistory"
+            :key="q.id"
+            @click="open('question', q.id)"
+          >
+            <div class="row spread">
+              <span class="sub">{{ label(q.date, true) }}</span><ChevronRight />
+            </div>
+            <h3>{{ q.prompt }}</h3>
+            <p>{{ q.answer?.text }}</p>
+          </button>
+          <p v-if="!replyHistory.length" class="panel empty">
+            在「今天」写下第一份回答，以后就能回来看那时的想法。
+          </p>
+        </div>
+        <div v-if="timeline === '反馈'" class="entries">
+          <button
+            class="panel entry-row"
+            v-for="i in s.insights.filter((x) => x.feedback.vote || x.feedback.note)"
+            :key="i.id"
+            @click="record(i)"
+          >
+            <div class="row">
+              <span class="tag">{{
+                i.feedback.vote === 'agree' ? '有帮助' : i.feedback.vote === 'disagree' ? '不同意' : '有补充'
+              }}</span><span class="sub">{{ label(i.date, true) }}</span
+              ><ChevronRight class="push" />
+            </div>
+            <h3>{{ i.title }}</h3>
+            <p>{{ i.feedback.note || i.action || i.lead }}</p>
+          </button>
+          <p v-if="!s.insights.some((x) => x.feedback.vote || x.feedback.note)" class="panel empty">
+            告诉知己哪条建议有帮助，哪条判断偏了。下一次分析时会参考你的反馈。
+          </p>
+        </div>
+      </div>
+
+      <div v-if="page === 'me'" class="page personal">
+        <div class="page-head">
+          <div>
+            <h1>我的</h1>
+            <p>知己 {{ s.version }}</p>
+          </div>
+          <button class="border-btn" @click="open('settings')">
+            <SlidersHorizontal :size="16" />偏好设置
+          </button>
+        </div>
+        <div class="me-grid">
+          <div class="panel tools">
+            <div class="row">
+              <span class="avatar big">{{ name.slice(0, 1) }}</span>
+              <div>
+                <h2>{{ name }}</h2>
+                <div class="sub">
+                  {{ s.stats.since ? '始于 ' + moment(s.stats.since, true).split(' ')[0] : '还没有收录对话' }}
+                </div>
+              </div>
+              <div class="status push">
+                <component :is="s.device === 'laptop' ? Laptop : Monitor" :size="16" />{{ s.deviceName }}
+              </div>
+            </div>
+            <div class="stats">
+              <button @click="openLibrary('mine')">
+                <strong>{{ num(s.stats.threads) }}</strong>我的对话
+              </button>
+              <button @click="openLibrary('mine')">
+                <strong>{{ num(s.stats.archived) }}</strong>其中已归档
+              </button>
+              <button @click="openLibrary('unknown')">
+                <strong>{{ s.stats.unknown }}</strong>待确认归属
+              </button>
+            </div>
+            <div class="setting appearance">
+              <component :is="dark ? Moon : Sun" :size="19" /><span><strong>外观</strong></span>
+              <div class="switcher" v-liquid>
+                <button
+                  v-for="(title, id) in themes"
+                  :key="id"
+                  :aria-pressed="theme === id"
+                  @click="setTheme(id)"
+                >
+                  {{ title }}
+                </button>
+              </div>
+            </div>
+            <div class="setting appearance motion-choice">
+              <Waves :size="19" /><span
+                ><strong>界面动效</strong
+                ><small v-if="level === 'off' && motion !== 'off'">已跟随系统减少动态效果</small></span
+              >
+              <div class="switcher" v-liquid role="group" aria-label="界面动效">
+                <button
+                  v-for="(title, id) in levels"
+                  :key="id"
+                  :aria-pressed="motion === id"
+                  @click="setMotion(id)"
+                >
+                  {{ title }}
+                </button>
+              </div>
+            </div>
+            <button class="setting" @click="open('settings', '记忆与权限')">
+              <ShieldCheck /><span
+                ><strong>记忆与权限</strong>
+                <small
+                  >{{
+                    s.analysisOptions.access.codexMemory
+                      ? s.analysisOptions.access.memoryScope === 'native'
+                        ? 'Codex 原生记忆'
+                        : '仅本人 Codex 记忆'
+                      : '未读取 Codex 记忆'
+                  }}
+                  · {{ s.analysisOptions.access.keepThreads ? '会话可在 Codex 查看' : '临时会话' }}</small
+                > </span
+              ><ChevronRight />
+            </button>
+            <button class="setting" @click="openLibrary('mine')">
+              <Search /><span><strong>对话与归属</strong><small>搜索 Codex 历史，核对本人对话</small></span
+              ><ChevronRight />
+            </button>
+            <button class="setting" :disabled="busy || !!s.running.refresh" @click="refreshLocal">
+              <RefreshCw :class="{ spin: !!s.running.refresh }" />
+              <span
+                ><strong>{{ s.running.refresh ? '正在读取…' : '刷新本机对话' }}</strong>
+                <small>最近读取 · {{ moment(s.lastScan) }}</small>
+              </span>
+            </button>
+            <button v-if="!s.mobile" class="setting" @click="open('link')">
+              <Smartphone /><span
+                ><strong>手机访问</strong
+                ><small>{{
+                  s.mobileEnabled ? '指定手机可通过 Tailscale 直接打开' : '已关闭 · 查看本机链接'
+                }}</small></span
+              ><ChevronRight />
+            </button>
+            <a v-else-if="s.peerUrl" class="setting" :href="s.peerUrl"
+              ><MonitorSmartphone /><span
+                ><strong>切换到{{ s.device === 'laptop' ? '台式机' : '笔记本' }}</strong
+                ><small>打开另一台电脑上的知己</small></span
+              ><ArrowUpRight
+            /></a>
+          </div>
+          <div class="panel tools">
+            <h2>分析与数据</h2>
+            <button v-if="!s.mobile" class="setting" @click="open('codex')">
+              <MessagesSquare /><span
+                ><strong>在 Codex 中继续</strong
+                ><small>{{
+                  s.analysisOptions.access.actions
+                    ? '查看留存会话，或把新任务交给 Codex'
+                    : '查看已保留的知己会话'
+                }}</small></span
+              ><ArrowUpRight />
+            </button>
+            <button class="setting" @click="open('settings', '分析模型')">
+              <Brain /><span
+                ><strong>分析模型</strong
+                ><small
+                  >每日洞察 · {{ description(s.analysisOptions.daily, catalog) }}<br />回顾 ·
+                  {{
+                    s.analysisOptions.same ? '沿用每日洞察' : description(s.analysisOptions.report, catalog)
+                  }}</small
+                ></span
+              >
+              <ChevronRight />
+            </button>
+            <div class="row spread setting">
+              <Clock3 /><span
+                ><strong>{{
+                  !s.analysisOptions.access.history
+                    ? '已暂停历史取材'
+                    : s.prefs.enabled
+                      ? '每天 ' + s.prefs.time + ' 分析'
+                      : '已暂停自动分析'
+                }}</strong
+                ><small>最近一次 · {{ moment(s.days[0]?.ts) }}</small></span
+              >
+              <button
+                class="text-link"
+                :disabled="analyzing"
+                @click="s.analysisOptions.access.history ? open('confirm') : open('settings', '记忆与权限')"
+              >
+                {{ !s.analysisOptions.access.history ? '调整设置' : analyzing ? '分析中' : '手动分析' }}
+              </button>
+            </div>
+            <div class="row setting">
+              <NotebookTabs /><span
+                ><strong>本地对话索引</strong
+                ><small
+                  >{{ num(s.stats.total) }} 条消息 · {{ s.search.ready ? '中文语义检索' : '关键词检索'
+                  }}<br />已索引 {{ num(s.search.count) }} 条本人发言</small
+                ></span
+              >
+            </div>
+            <div class="row setting">
+              <Archive /><span
+                ><strong>每日自动备份</strong><small>保留 14 份 · {{ moment(s.lastBackup) }}</small></span
+              ><button
+                class="text-link"
+                :disabled="!!s.running.backup"
+                @click="submit('backup', {}, undefined, '开始备份')"
+              >
+                {{ s.running.backup ? '备份中' : '立即备份' }}
+              </button>
+            </div>
+            <div class="privacy">
+              <div class="row"><ShieldCheck :size="16" />关于隐私</div>
+              分析时按「记忆与权限」选择材料。知己的原文检索只用归为本人的对话。Codex
+              原生记忆可能包含共用账号的其他内容。
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <SearchPanel
+      v-if="finder"
+      :state="s"
+      :initial="initialSearch"
+      @close="finder = false"
+      @jump="jump"
+      @detail="open"
+      @destination="searchDestination"
+      @fail="fail"
+    >
+      <StatusIsland v-if="!modal && !target && !currentTopic" :text="toast" :has-error="warning" />
+    </SearchPanel>
+    <Dialog
+      v-if="modal"
+      :key="modal"
+      :title="panelNames[modal]"
+      :back="finder"
+      :wide="['history', 'sources', 'report'].includes(modal)"
+      @close="close"
+      @return="close"
+    >
+      <template v-if="(modal === 'insight' || modal === 'memory') && currentItem">
+        <div class="row">
+          <span class="tag">{{ currentItem.area }}</span><span class="sub"
+            >{{ currentItem.kind || '记忆提议' }} · {{ label(currentItem.date, true) }}</span
+          >
+          <button
+            v-if="modal === 'insight'"
+            class="push icon-btn"
+            @click="star(currentItem, $event)"
+            :aria-pressed="!!currentItem.feedback.star"
+            :disabled="busy"
+            :aria-label="currentItem.feedback.star ? '取消收藏' : '收藏洞察'"
+          >
+            <Bookmark :fill="currentItem.feedback.star ? 'currentColor' : 'none'" />
+          </button>
+        </div>
+        <h2 class="detail-title">{{ currentItem.title }}</h2>
+        <p class="detail">{{ currentItem.lead }}</p>
+        <template v-if="modal === 'insight'">
+          <p v-if="currentItem.reason" class="detail follow-paragraph">{{ currentItem.reason }}</p>
+          <p v-if="currentItem.action" class="detail follow-paragraph">{{ currentItem.action }}</p>
+          <button class="solid join-talk" @click="discuss(currentItem.id)">
+            <MessagesSquare :size="16" />{{ currentItem.talk.length ? '接着聊' : '和知己聊聊' }}
+          </button>
+        </template>
+        <p v-else class="muted">确认后写入个人记忆，并在后续分析时参考。若有偏差，可以更正后再确认。</p>
+        <h3 class="section-label">对话依据 <span class="sub">· 点击查看前后文</span></h3>
+        <Sources :refs="currentItem.refs" @open="jump" />
+        <div class="response">
+          <div class="row wrap">
+            <button
+              class="chip"
+              :class="{ picked: currentItem.feedback.vote === 'agree' }"
+              @click="
+                mark(
+                  currentItem,
+                  { vote: currentItem.feedback.vote === 'agree' ? '' : 'agree' },
+                  '判断已更新',
+                )
+              "
+            >
+              <ThumbsUp :size="15" />{{ modal === 'insight' ? '有帮助' : '确认记住' }}
+            </button>
+            <button
+              class="chip"
+              :class="{ picked: currentItem.feedback.vote === 'disagree' }"
+              @click="
+                mark(
+                  currentItem,
+                  { vote: currentItem.feedback.vote === 'disagree' ? '' : 'disagree' },
+                  '判断已更新',
+                )
+              "
+            >
+              <ThumbsDown :size="15" />{{ modal === 'insight' ? '不同意' : '不准确' }}
+            </button>
+            <button class="chip" @click="editNote = !editNote">
+              <PencilLine :size="15" />{{
+                currentItem.feedback.note ? '修改补充' : modal === 'memory' ? '更正' : '补充想法'
+              }}
+            </button>
+          </div>
+          <p v-if="currentItem.feedback.note && !editNote" class="written">{{ currentItem.feedback.note }}</p>
+          <template v-if="editNote">
+            <textarea
+              v-model="feedbackText"
+              rows="3"
+              maxlength="1200"
+              :placeholder="modal === 'memory' ? '希望知己记住的准确表述…' : '哪里说得不对，或你想补充什么？'"
+            ></textarea>
+            <button
+              class="solid"
+              :disabled="busy || (modal === 'memory' && !feedbackText.trim())"
+              @click="
+                mark(
+                  currentItem,
+                  { note: feedbackText.trim(), ...(modal === 'memory' ? { vote: 'agree' } : {}) },
+                  '已保存',
+                )
+              "
+            >
+              {{ modal === 'memory' ? '更正并记住' : '保存补充' }}
+            </button>
+          </template>
+        </div>
+      </template>
+      <template v-if="modal === 'question' && currentQuestion">
+        <span class="sub">{{ label(currentQuestion.date, true) }}</span>
+        <h2 class="detail-title">{{ currentQuestion.prompt }}</h2>
+        <p class="muted">{{ currentQuestion.hint }}</p>
+        <textarea
+          rows="5"
+          v-model="modalDraft"
+          aria-label="我的回答"
+          placeholder="我的回答…"
+          maxlength="4000"
+          :disabled="busy"
+          @keydown.ctrl.enter.prevent="!$event.isComposing && respond(currentQuestion, false)"
+        ></textarea>
+        <div class="row spread">
+          <span class="sub"
+            >{{ hasDraft(currentQuestion) ? '本页草稿 · ' : '' }}{{ modalDraft.length }} / 4000</span
+          ><button
+            class="solid"
+            :disabled="!modalDraft.trim() || busy"
+            @click="respond(currentQuestion, false)"
+          >
+            保存回答 <Check :size="16" />
+          </button>
+        </div>
+        <button
+          class="text-link join-talk"
+          v-if="currentQuestion.answer?.text || currentQuestion.talk.length"
+          @click="discuss(currentQuestion.id)"
+        >
+          <MessagesSquare :size="16" />{{ currentQuestion.talk.length ? '接着聊' : '聊聊我保存的回答' }}
+        </button>
+        <h3 class="section-label">提问依据</h3>
+        <Sources :refs="currentQuestion.refs" @open="jump" />
+      </template>
+      <template v-if="modal === 'report' && openedReport">
+        <div class="row spread">
+          <span class="kicker">{{ openedReport.start }} — {{ openedReport.end }}</span
+          ><a :href="'/api/export/' + openedReport.period" class="text-link"
+            ><Download :size="16" />导出 HTML</a
+          >
+        </div>
+        <div class="letter-cover">
+          <Landscape /><span>{{ openedReport.period.length === 4 ? '年度回忆录' : '月度回顾' }}</span>
+          <h2 class="detail-title">{{ openedReport.title }}</h2>
+        </div>
+        <p class="detail">{{ openedReport.lead }}</p>
+        <section v-for="block in openedReport.sections" :key="block.title" class="report-block">
+          <h3>{{ block.title }}</h3>
+          <p class="detail">{{ block.lead }}</p>
+          <details>
+            <summary>查看 {{ block.refs.length }} 处依据</summary>
+            <Sources :refs="block.refs" @open="jump" />
+          </details>
+        </section>
+      </template>
+      <template v-if="modal === 'newreport'">
+        <div class="tabs" v-liquid>
+          <button
+            v-for="x in ['月度', '年度']"
+            :key="x"
+            :class="{ active: dateMode === x }"
+            @click="periodMode(x)"
+          >
+            {{ x }}回顾
+          </button>
+        </div>
+        <input
+          v-if="dateMode === '月度'"
+          aria-label="月份"
+          type="month"
+          v-model="asOf"
+          :max="s.today.slice(0, 7)"
+        />
+        <select v-else v-model="asOf" aria-label="年份">
+          <option
+            v-for="i in s.stats.since
+              ? Math.max(1, now.getFullYear() - stamp(s.stats.since).getFullYear() + 1)
+              : 1"
+            :key="i"
+          >
+            {{ now.getFullYear() + 1 - i }}
+          </option>
+        </select>
+        <p class="muted">
+          用 Codex 分析这段时间的对话片段，生成可离线保存的私人回顾。若已有同期报告，会用新版替换。
+        </p>
+        <div class="override">
+          <div class="row spread">
+            <strong>本次使用</strong><small class="sub">仅这一次，不更改默认设置</small>
+          </div>
+          <ModelPicker v-model="choice" label="本次分析" :catalog="catalog" :loading="modelsLoading" />
+          <button v-if="modelIssue" class="text-link" @click="loadModels">未能读取可用模型，点此重试</button>
+        </div>
+        <button class="solid" :disabled="analyzing || !asOf || mismatch(choice, catalog)" @click="run(asOf)">
+          开始生成 <ArrowRight :size="16" />
+        </button>
+      </template>
+      <template v-if="modal === 'confirm'">
+        <p class="detail">
+          将通过当前 Codex
+          登录重新分析本人对话，使用一次模型调用。新内容会展示在「今天」，你保存的回答和反馈仍可回看。
+        </p>
+        <div class="override">
+          <div class="row spread">
+            <strong>本次使用</strong><small class="sub">仅这一次，不更改默认设置</small>
+          </div>
+          <ModelPicker v-model="choice" label="本次分析" :catalog="catalog" :loading="modelsLoading" />
+          <button v-if="modelIssue" class="text-link" @click="loadModels">未能读取可用模型，点此重试</button>
+        </div>
+        <button class="solid" @click="run()" :disabled="analyzing || mismatch(choice, catalog)">
+          开始分析 <ArrowRight :size="16" />
+        </button>
+      </template>
+      <template v-if="modal === 'link'">
+        <label class="setting split phone-switch">
+          <span
+            ><strong>允许指定手机访问</strong>
+            <small>只认已指定的手机。关闭后，手机将无法继续读取这台电脑的记录。</small></span
+          >
+          <input
+            type="checkbox"
+            class="switch"
+            :checked="s.mobileEnabled"
+            :disabled="busy || !s.remoteUrl"
+            @click.prevent="togglePhone"
+          />
+        </label>
+        <div class="phone-card" v-if="phoneLink">
+          <img :src="phoneLink.qr" alt="本机固定访问地址二维码" width="172" height="172" />
+          <div>
+            <p class="sub">{{ s.deviceName }} · 固定链接</p>
+            <p class="phone-address">{{ phoneLink.url }}</p>
+            <button class="text-link" @click="copyLink"><Copy :size="15" />复制链接</button>
+          </div>
+        </div>
+        <p class="muted" v-if="!s.remoteUrl">还没有配置本机的 Tailscale 地址。</p>
+        <p class="muted" v-else-if="!s.mobileEnabled">开启后，手机可用上面的固定链接直接访问。</p>
+        <p class="muted" v-else-if="!s.mobileReady">正在等待电脑连接 Tailscale。</p>
+        <p class="muted" v-else>
+          打开手机上的 Tailscale，扫码或打开上面的链接。收藏到浏览器或添加到主屏幕，以后点开就能用。
+        </p>
+        <div class="privacy">两台电脑各有一个链接。打开对应电脑的知己，保持后台运行即可。</div>
+      </template>
+      <template v-if="modal === 'codex' && !s.mobile">
+        <template v-if="s.analysisOptions.access.actions">
+          <h2>交给 Codex 执行</h2>
+          <p class="muted">只传你在这里写下的任务。到 Codex 确认工作目录并发送，按它的权限执行。</p>
+          <textarea
+            rows="3"
+            v-model="taskText"
+            aria-label="交给 Codex 的任务"
+            placeholder="想让 Codex 做什么？"
+            maxlength="4000"
+          />
+          <button class="solid" :disabled="!taskText.trim() || busy" @click="codexOpen(taskText.trim())">
+            在 Codex 打开草稿<ArrowUpRight :size="16" />
+          </button>
+        </template>
+        <h3 class="section-label">最近保留的会话</h3>
+        <p v-if="loadingSessions" class="muted">正在读取…</p>
+        <p v-else-if="!codexSessions.length" class="muted">
+          {{
+            s.analysisOptions.access.keepThreads
+              ? '下一次分析、回顾或聊天完成后，会话会出现在这里。'
+              : '开启保留会话后，可在这里打开后续的分析和讨论。'
+          }}
+        </p>
+        <button
+          v-for="row in codexSessions"
+          :key="row.id"
+          class="setting"
+          @click="codexOpen('', row.id)"
+          :disabled="busy"
+        >
+          <MessagesSquare /><span
+            ><strong>{{ row.title }}</strong></span
+          ><ArrowUpRight />
+        </button>
+        <button class="text-link join-talk" @click="open('settings', '记忆与权限')">
+          <SlidersHorizontal :size="16" />调整记忆与权限
+        </button>
+      </template>
+      <Preferences
+        v-if="modal === 'settings'"
+        :initial="settingsTab"
+        :state="s"
+        :busy="busy"
+        :catalog="catalog"
+        :loading="modelsLoading"
+        :issue="modelIssue"
+        @refresh="loadModels"
+        @save="submit('prefs', $event, close, '设置已保存')"
+      />
+      <template v-if="modal === 'history'">
+        <div class="tabs" v-liquid>
+          <button
+            v-for="(desc, t) in owners"
+            :key="t"
+            :class="{ active: ownership === t }"
+            @click="ownership = t"
+          >
+            {{ desc }} {{ profiles.filter((x) => x.owner === t).length }}
+          </button>
+        </div>
+        <label class="search"
+          ><Search :size="17" /><input
+            v-model="query"
+            placeholder="搜索对话标题"
+            aria-label="搜索对话标题" /><button
+            v-if="ownership === 'mine'"
+            class="text-link"
+            @click.prevent="openFinder(query)"
+          >
+            搜全文 <ArrowUpRight :size="14" /></button
+        ></label>
+        <p class="muted small">
+          {{
+            ownership === 'mine'
+              ? '只从本人对话中检索。勾选可批量移出，原有洞察会随依据一起撤下。'
+              : '本机仅显示标题，待确认和其他人的对话不进入分析。确认是本人的，再移到「我的」。'
+          }}
+        </p>
+        <div v-if="picks.length" class="actions row wrap">
+          <button class="plain" @click="picks = []">取消 {{ picks.length }} 项</button>
+          <template v-for="(desc, t) in owners" :key="t"
+            ><button v-if="t !== ownership" class="chip" :disabled="busy" @click="assign(t)">
+              移至{{ desc }}
+            </button></template
+          >
+        </div>
+        <div class="library">
+          <div v-for="t in listing" :key="t.id" class="library-row">
+            <input
+              type="checkbox"
+              :aria-label="'勾选' + t.title"
+              :checked="picks.includes(t.id)"
+              @change="select(t.id)"
+            />
+            <button class="row" @click="review(t)">
+              <span
+                ><strong>{{ t.title }}</strong
+                ><small
+                  >{{ moment(t.updated) }} · {{ t.reason }}{{ t.archived ? ' · 已归档' : '' }}</small
+                ></span
+              >
+              <ChevronRight v-if="t.owner === 'mine' && !picks.length" class="push" :size="16" />
+            </button>
+          </div>
+          <p v-if="!listing.length" class="muted">这里暂无匹配的对话。</p>
+        </div>
+      </template>
+      <template v-if="modal === 'sources'">
+        <p class="sub">
+          这里列出本期洞察、问题和记忆直接引用的 {{ daySources.length }} 条原话。点击可读前后文。
+        </p>
+        <Sources :refs="daySources" @open="jump" />
+      </template>
+      <StatusIsland v-if="!target && !currentTopic" :text="toast" :has-error="warning" />
+    </Dialog>
+    <Talk
+      v-if="currentTopic"
+      :key="currentTopic.id"
+      :item="currentTopic"
+      :history="s.analysisOptions.access.history"
+      :handoff="!s.mobile && s.analysisOptions.access.actions"
+      @handover="codexOpen($event)"
+      :back="!!modal || finder"
+      :status="s.talkStatus"
+      :busy="starting || !!s.running.talk"
+      :pending="pendingTurn?.id === currentTopic.id ? pendingTurn.text : ''"
+      @send="talk"
+      @jump="jump"
+      @close="discussionId = ''"
+    >
+      <StatusIsland v-if="!target" :text="toast" :has-error="warning" />
+    </Talk>
+    <Reader
+      v-if="target"
+      :target="target"
+      :term="highlight"
+      :back="!!modal || finder || !!currentTopic"
+      @close="target = undefined"
+      @fail="readerFail"
+      @notify="notify"
+    >
+      <StatusIsland :text="toast" :has-error="warning" />
+    </Reader>
+    <StatusIsland
+      v-if="!modal && !target && !finder && !currentTopic"
+      :text="toast"
+      :task="activity"
+      :has-error="!!toast && warning"
+    />
+  </template>
+</template>
+
+<style scoped>
+.follow-paragraph {
+  margin-top: 13px;
+}
+.join-talk {
+  margin-top: 18px;
+}
+@media (max-width: 410px) {
+  .growth > .tabs {
+    gap: 0;
+  }
+  .growth > .tabs button {
+    font-size: 13px;
+    padding: 7px 9px;
+  }
+}
+.override {
+  margin: 18px 0 20px;
+  border-top: 1px solid var(--rule);
+  padding-top: 16px;
+}
+.override strong {
+  white-space: nowrap;
+  font-size: 15px;
+}
+.override small {
+  font-size: 12px;
+}
+</style>

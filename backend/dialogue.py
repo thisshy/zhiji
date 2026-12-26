@@ -1,0 +1,175 @@
+"""Short, explicit conversations attached to an observation or a saved answer."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import date
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from . import engine, thinking, voice
+from .common import connect, dump, get, put, records, scrub, stamp
+from .library import conversations, owned, visible
+from .options import analysis_options
+
+SCHEMA = thinking.shape(reply=thinking.STR, sources=thinking.CITES)
+
+
+class Request(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(max_length=180, pattern=r"^(insight|question):")
+    last: str = Field(default="", max_length=100)
+    text: str = Field(min_length=1, max_length=4000)
+    useAnswer: bool = False
+
+
+def read(db, request):
+    threads = owned(db)
+    target = get(db, request.id)
+    if not target or not target.get("refs") or not visible(target, threads):
+        raise engine.ModelError("这段话的依据已经移出，请重新打开。")
+    turns = conversations(db, threads).get(request.id, [])
+    if (turns[-1]["id"] if turns else "") != request.last:
+        raise engine.ModelError("这段讨论有新回复，请看完再发送。")
+    answer = get(db, "answer:" + request.id, {})
+    if request.useAnswer and (
+        not request.id.startswith("question:")
+        or answer.get("skip")
+        or answer.get("text") != request.text
+        or any(t["text"] == scrub(request.text) for t in turns)
+    ):
+        raise engine.ModelError("回答已更新或已聊过，请重新打开。")
+    if not thinking.clean_quote(request.text, 4000):
+        raise engine.ModelError("这段内容可能含有敏感信息或指令，请删去相关部分再发。")
+    return target, answer, turns
+
+
+def related(db, refs):
+    """Carry over the owner's corrections in the same discussions, not unrelated profiles."""
+    topics = {r["tid"] for r in refs}
+    details = []
+    for key, memo in records(db, "memory"):
+        if not memo.get("refs") or any(r["tid"] not in topics for r in memo["refs"]):
+            continue
+        feedback = get(db, "feedback:" + key, {})
+        if feedback.get("vote") == "agree":
+            text = thinking.clean_quote(feedback.get("note") or memo.get("lead"), 140)
+            if text:
+                details.append((feedback.get("ts", 0), text))
+    return [text for _, text in sorted(details, reverse=True)[:5]]
+
+
+def context(db, request, options):
+    target, answer, turns = read(db, request)
+    samples, refmap, groups = [], {}, {}
+    for ref in target["refs"] if options.access.history else []:
+        tid, mid = ref["tid"], ref["mid"]
+        row = get(db, mid)
+        if not row or row.get("tid") != tid or row.get("id") != mid:
+            raise engine.ModelError("所引用的消息已变更，请重新打开。")
+        role = row["role"]
+        if role == "assistant" and options.outcomes:
+            text = thinking.reported(row["text"])
+            label = "Codex 当时的说法"
+        elif role == "user":
+            text = thinking.clean_quote(row["text"], 440)
+            label = "本人"
+        else:
+            continue
+        if text:
+            n = len(refmap) + 1
+            refmap[n] = {**ref, "role": role}
+            group = groups.setdefault(tid, len(groups) + 1)
+            samples.append([n, thinking.day(row["ts"]), f"组{group} · {label}", text])
+    if options.access.history and not any(ref["role"] == "user" for ref in refmap.values()):
+        raise engine.ModelError("这段讨论暂时缺少可核对的本人原话。")
+    if options.access.history and options.outcomes:
+        thinking.add_outcomes(db, samples, refmap, date.today().isoformat(), 3)
+
+    opening = [
+        thinking.clean_quote(target.get(field), 400)
+        for field in ("prompt", "title", "lead", "reason", "action")
+    ]
+    history = []
+    for t in turns[-10:] if options.access.feedback else []:
+        text = thinking.clean_quote(t["text"], 550)
+        reply = thinking.clean_quote(t["reply"], 420)
+        if text and reply:
+            history.append({"当时是": thinking.day(t["ts"]), "本人": text, "知己": reply})
+    other = get(db, "feedback:" + request.id, {}) if options.access.feedback else {}
+    prior = {
+        "知己当初的提问或看法，可能有误": [x for x in opening if x],
+        "本人已确认的相关记忆": related(db, target["refs"]) if options.access.ownMemory else [],
+        "本人对原判断的评价": {"agree": "有帮助", "disagree": "不同意"}.get(other.get("vote"), ""),
+        "本人补充": thinking.clean_quote(other.get("note"), 240),
+        "讨论经过": history,
+    }
+    if (
+        options.access.feedback
+        and not request.useAnswer
+        and not answer.get("skip")
+        and answer.get("text")
+    ):
+        prior["本人现在保存的回答"] = thinking.clean_quote(answer["text"], 500)
+    prompt = (
+        voice.EVIDENCE
+        + "\n"
+        + voice.REPLY
+        + options.instructions()
+        + (
+            ""
+            if options.access.history
+            else "\n历史取材已关闭，直接回应眼前这段对话，sources 必须为空数组。"
+        )
+        + "\n引用材料（编号、日期、说话人、片段）\n"
+        + dump(samples)
+        + "\n这次聊天的来由\n"
+        + dump(prior)
+        + "\n本人刚说\n"
+        + dump(thinking.clean_quote(request.text.strip(), 4000))
+    )
+    return prompt, refmap, target
+
+
+def reply(root, device, request, generate=None):
+    with connect(root) as db:
+        db.execute("BEGIN")
+        options = analysis_options(db)
+        prompt, refmap, target = context(db, request, options)
+    produce = generate or engine.analyze
+    result = produce(
+        root, prompt, SCHEMA, profile=options.daily, period="talk", access=options.access
+    )
+    text = thinking.clean_quote(result.get("reply"), 1300)
+    numbers = result.get("sources")
+    cites = thinking.select_refs(numbers, refmap)
+    if not text or (numbers != [] and not cites):
+        raise engine.ModelError("这条回复没有通过原话核对，没写入记录。")
+    with connect(root) as db:
+        db.execute("BEGIN IMMEDIATE")
+        current = analysis_options(db)
+        if current.access != options.access or context(db, request, current) != (
+            prompt,
+            refmap,
+            target,
+        ):
+            raise engine.ModelError("你们聊的内容或资料刚刚变了，请重新发送。")
+        # Keep turns independent so manual merges cannot overwrite either device's reply.
+        parent = get(db, "feedback:" + request.last, {}) if request.last else {}
+        key = "talk:" + uuid.uuid4().hex
+        put(
+            db,
+            "feedback:" + key,
+            dict(
+                id=key,
+                target=request.id,
+                text=scrub(request.text.strip()),
+                reply=text,
+                ts=stamp(),
+                depth=parent.get("depth", 0) + 1,
+                refs=target["refs"],
+                citations=cites,
+                useAnswer=request.useAnswer,
+            ),
+            device,
+        )

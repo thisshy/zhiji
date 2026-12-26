@@ -1,0 +1,21 @@
+{
+  "name": "zhiji",
+  "private": true,
+  "version": "2.0.1",
+  "type": "module",
+  "scripts": {
+    "build": "vue-tsc -b && vite build",
+    "dev": "vite"
+  },
+  "dependencies": {
+    "vue": "^3.5.20",
+    "lucide-vue-next": "^0.562.0"
+  },
+  "devDependencies": {
+    "vite": "^7.3.1",
+    "@vitejs/plugin-vue": "^6.0.3",
+    "vue-tsc": "^3.2.0",
+    "typescript": "~5.9.3",
+    "@types/node": "^24.10.0"
+  }
+}

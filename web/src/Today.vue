@@ -122,7 +122,7 @@ const { card, rotate, swipe } = useDeck(
         <p>{{ dateText }}<span class="sep">·</span>{{ weekday }}</p>
       </div>
       <div class="row date-controls">
-        <button v-if="current" class="border-btn today-temporary" @click="emit('temporary')"
+        <button v-if="current && !state.paused" class="border-btn today-temporary" @click="emit('temporary')"
           title="临时聊天，关闭即清空" aria-label="临时聊天">
           <MessageCircleDashed :size="17" /><span>临时聊天</span>
         </button>
@@ -153,7 +153,7 @@ const { card, rotate, swipe } = useDeck(
       </div>
     </div>
     <div
-      v-if="!analyzing && ['error', 'waiting'].includes(state.lastAnalysis.status || '')"
+      v-if="!state.paused && !analyzing && ['error', 'waiting'].includes(state.lastAnalysis.status || '')"
       class="row notice"
       role="status"
     >
@@ -188,12 +188,12 @@ const { card, rotate, swipe } = useDeck(
               <p>{{ hero.lead }}</p>
               <div class="hero-actions row">
                 <button class="solid" @click="emit('open', hero)">读下去 <ArrowRight :size="17" /></button>
-                <button class="hero-chat row" @click="emit('talk', hero.id)">
-                  <MessagesSquare :size="17" />{{ hero.talk.length ? '接着聊' : '聊聊' }}
+                <button v-if="!state.paused || hero.talk.length" class="hero-chat row" @click="emit('talk', hero.id)">
+                  <MessagesSquare :size="17" />{{ state.paused ? '查看聊天' : hero.talk.length ? '接着聊' : '聊聊' }}
                 </button>
                 <button
                   class="bookmark"
-                  :disabled="busy"
+                  :disabled="busy || state.paused"
                   :class="{ chosen: hero.feedback.star }"
                   :aria-label="hero.feedback.star ? '取消收藏' : '收藏这条洞察'"
                   :title="hero.feedback.star ? '取消收藏' : '收藏这条洞察'"
@@ -208,8 +208,9 @@ const { card, rotate, swipe } = useDeck(
               <div class="row kicker">
                 <Sparkles :size="17" /> {{ current ? '今天想聊的' : '那天聊到的' }}
               </div>
-              <h2>{{ analyzing ? '正在整理最近的对话' : day ? '这次没有新洞察' : '今天还没分析' }}</h2>
-              <p>
+              <h2>{{ state.paused ? '先歇一会儿' : analyzing ? '正在整理最近的对话' : day ? '这次没有新洞察' : '今天还没分析' }}</h2>
+              <p v-if="state.paused">不会收录新对话或生成回顾，已有内容可以照常翻看。</p>
+              <p v-else>
                 {{
                   day
                     ? '有新进展再聊。'
@@ -221,7 +222,7 @@ const { card, rotate, swipe } = useDeck(
                 }}
               </p>
               <div class="hero-actions row">
-                <button class="solid" :disabled="analyzing" @click="emit('analyze')">
+                <button v-if="!state.paused" class="solid" :disabled="analyzing" @click="emit('analyze')">
                   {{ analyzing ? '正在分析' : state.analysisOptions.access.history ? '生成今日洞察' : '设置历史取材' }} <ArrowRight :size="16" />
                 </button>
                 <button v-if="state.days.length" class="text-link" @click="emit('all')">往期洞察</button>
@@ -269,7 +270,11 @@ const { card, rotate, swipe } = useDeck(
           </header>
           <template v-if="question">
             <h3>{{ question.prompt }}</h3>
-            <template v-if="!question.answer || editing || unsent">
+            <template v-if="state.paused">
+              <p class="written">{{ question.answer?.text || question.hint }}</p>
+              <button v-if="question.talk.length" class="text-link" @click="emit('talk', question.id)">查看聊天</button>
+            </template>
+            <template v-else-if="!question.answer || editing || unsent">
               <button v-if="question.hint" class="text-link hint" :aria-expanded="hint" @click="hint = !hint">
                 <Lightbulb :size="15" />{{ hint ? '收起' : '为什么想问这个' }}
               </button>
@@ -330,7 +335,7 @@ const { card, rotate, swipe } = useDeck(
             <h3>{{ 'prompt' in recentTalk ? recentTalk.prompt : recentTalk.title }}</h3>
             <p class="muted clamp">{{ recentTalk.talk.at(-1)?.reply }}</p>
             <button class="text-link" @click="emit('talk', recentTalk.id)">
-              接着聊 <ArrowRight :size="15" />
+              {{ state.paused ? '查看聊天' : '接着聊' }} <ArrowRight :size="15" />
             </button>
           </template>
         </article>

@@ -3,7 +3,7 @@ import { ref, computed, watch } from 'vue'
 import { ChevronRight, MessagesSquare, MessageCircleDashed, Check, ListChecks, Trash2, Pin, PinOff, Search } from 'lucide-vue-next'
 import { moment, type Insight, type Question } from './model'
 type Topic = Insight | Question
-const props = defineProps<{ topics: Topic[]; answers: Question[] }>()
+const props = defineProps<{ topics: Topic[]; answers: Question[]; paused: boolean }>()
 const emit = defineEmits<{ answer: [id: string]; open: [id: string, term: string]; pin: [id: string, enabled: boolean]; remove: [turns: string[]]; temporary: [] }>()
 const query = ref('')
 const selecting = ref(false)
@@ -56,6 +56,7 @@ function select(t: Topic) {
   if (!selecting.value) return emit('open', id, query.value.trim())
   selected.value = selected.value.includes(id) ? selected.value.filter(i => i !== id) : [...selected.value, id]
 }
+watch(() => props.paused, paused => { if (paused) finish() })
 watch(() => props.answers.length, count => { if (!count) answersOnly.value = false })
 watch(chosen, (items) => {
   if (!props.topics.length || (selected.value.length && !items.length)) finish()
@@ -66,8 +67,8 @@ watch(chosen, (items) => {
     <div class="row spread wrap discussion-tools" v-if="!selecting">
       <button v-if="answers.length" class="chip" :class="{picked: answersOnly}" :aria-pressed="answersOnly"
         @click="answersOnly = !answersOnly">我的回答</button>
-      <button class="text-link" @click="emit('temporary')"><MessageCircleDashed :size="17" />临时聊天</button>
-      <button v-if="topics.length && !answersOnly" class="text-link" @click="query = ''; selecting = true">
+      <button v-if="!paused" class="text-link" @click="emit('temporary')"><MessageCircleDashed :size="17" />临时聊天</button>
+      <button v-if="!paused && topics.length && !answersOnly" class="text-link" @click="query = ''; selecting = true">
         <ListChecks :size="17" />管理
       </button>
     </div>
@@ -97,7 +98,7 @@ watch(chosen, (items) => {
       <h3>{{ 'prompt' in t ? t.prompt : t.title }}</h3>
       <p class="clamp">{{ excerpt(t) }}</p>
     </button>
-    <button v-if="!selecting && !answer(t)" class="icon-btn pin-topic" :aria-label="t.pinned ? '取消置顶' : '置顶聊天'"
+    <button v-if="!paused && !selecting && !answer(t)" class="icon-btn pin-topic" :aria-label="t.pinned ? '取消置顶' : '置顶聊天'"
       :title="t.pinned ? '取消置顶' : '置顶聊天'" @click="emit('pin',t.id,!t.pinned)">
       <component :is="t.pinned ? PinOff : Pin" :size="16" />
     </button></div>

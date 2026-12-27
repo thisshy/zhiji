@@ -173,8 +173,8 @@ class SearchIndex:
                 is not None
             )
 
-    def status(self) -> dict:
-        ready = self._available() is not None
+    def status(self, *, paused=False) -> dict:
+        ready = not paused and self._available() is not None
         with closing(self._open()) as db:
             count, vectors = db.execute(
                 "SELECT (SELECT count(*) FROM docs), (SELECT count(*) FROM vectors)"
@@ -186,7 +186,7 @@ class SearchIndex:
             "vectors": vectors,
         }
 
-    def index(self, docs: list[dict], *, embed: bool = True) -> int:
+    def index(self, docs: list[dict], *, embed: bool = True, stop=None) -> int:
         """Return the number of changed records, including embedding backfills."""
         incoming = {d["id"]: _prefix(d["text"]) for d in docs if d["id"]}
         if not incoming:
@@ -215,12 +215,16 @@ class SearchIndex:
                             changed += 1
                         if embed and text and (old != text or not embedded):
                             pending.append((key, text, old == text))
+            if stop and stop.is_set():
+                return changed
             encoder = self._model() if pending else None
             if encoder:
                 # Similar lengths reduce padding. Check the prefix at write time
                 # so a concurrent prune can never bring a deleted record back.
                 pending.sort(key=lambda row: len(row[1]))
                 for batch in batched(pending, _BATCH):
+                    if stop and stop.is_set():
+                        break
                     try:
                         vectors = encoder.encode([row[1] for row in batch])
                     except Exception:

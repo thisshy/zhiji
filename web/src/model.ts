@@ -177,6 +177,7 @@ export interface View {
   version: string
   prefs: Prefs
   analysisOptions: AnalysisOptions
+  paused: boolean
   desktop: { background: boolean; startup: boolean }
   lastModel: {
     globalLoaded?: boolean

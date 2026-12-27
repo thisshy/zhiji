@@ -73,7 +73,8 @@ def state(store, *, since=""):
         db.execute("BEGIN")
         # A poll should not resend the entire reading history when nothing changed.
         status = dict(
-            search=store.search.status(),
+            paused=store.paused,
+            search=store.search.status(paused=store.paused),
             today=date.today().isoformat(),
             lastScan=local(db, "last_scan", 0),
             lastAnalysis=local(db, "analysis", {}),

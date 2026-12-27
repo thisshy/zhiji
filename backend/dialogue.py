@@ -178,6 +178,7 @@ def reply(root, device, request, generate=None):
         raise engine.ModelError("这条回复没有通过原话核对，没写入记录。")
     with connect(root) as db:
         db.execute("BEGIN IMMEDIATE")
+        engine.ensure_active(db)
         current = analysis_options(db)
         latest = read(db, request)
         if (
@@ -234,7 +235,7 @@ class TemporaryRequest(BaseModel):
     history: list[TemporaryPair] = Field(default_factory=list, max_length=10)
 
 
-def temporary(root, request):
+def temporary(root, request, *, stop=None):
     """Only the caller holds the conversation. Never enter the normal reply queue."""
     text = thinking.clean_quote(request.text.strip(), 4000)
     if not text:
@@ -252,7 +253,7 @@ def temporary(root, request):
         "像朋友一样直接回应最后一句话，不要引用过往记录，也不要提议保存记忆。\n"
         + dump({"话题": thinking.clean_quote(request.topic), "本次对话": recent, "刚说": text})
     )
-    result = engine.temporary(root, prompt, thinking.shape(reply=thinking.STR), profile)
+    result = engine.temporary(root, prompt, thinking.shape(reply=thinking.STR), profile, stop=stop)
     answer = thinking.clean_quote(result.get("reply"), 1500) if isinstance(result, dict) else ""
     if not answer:
         raise engine.ModelError("这次没收到有效回复，请重试。")

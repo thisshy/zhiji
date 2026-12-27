@@ -8,6 +8,7 @@ import { moment, type Question, type Insight, type Ref as Source, type View } fr
 
 const props = defineProps<{
   handoff: boolean
+  paused: boolean
   history: boolean
   item: Insight | Question
   term: string
@@ -100,7 +101,7 @@ watch(working, bottom)
 </script>
 <template>
   <Dialog title="和知己聊聊" class="talk-dialog" :back="back" @return="emit('close')" @close="emit('close')">
-    <template #tools>
+    <template v-if="!paused" #tools>
       <button class="text-link open-brief" title="只带上当前话题，单独开一个临时窗口"
         @click="emit('temporary', 'prompt' in item ? item.prompt : item.title)">
         <MessageCircleDashed :size="16" />临时聊天
@@ -138,7 +139,7 @@ watch(working, bottom)
         <div class="friend">
           <div class="row spread">
             <b>知己</b>
-            <button class="text-link remove-turn" :disabled="busy || working"
+            <button v-if="!paused" class="text-link remove-turn" :disabled="busy || working"
               title="删除这一轮问答" @click="emit('remove', [turn.id])">删除本轮</button>
           </div>
           <p><Highlighted :text="turn.reply" :term="term" /></p>
@@ -153,7 +154,7 @@ watch(working, bottom)
         <p>{{ saved }}</p>
       </div>
       <button
-        v-if="saved && !working && !draft.trim()"
+        v-if="!paused && saved && !working && !draft.trim()"
         class="text-link ask"
         :disabled="busy"
         @click="emit('send', saved, true)"
@@ -171,7 +172,7 @@ watch(working, bottom)
       </div>
       <p v-else-if="error" class="notice" role="alert">{{ error }}</p>
     </div>
-    <div class="talk-editor">
+    <div v-if="!paused" class="talk-editor">
       <div class="writer-line ink-field" :class="{ 'glow-frame': working }">
         <textarea
           ref="entry"

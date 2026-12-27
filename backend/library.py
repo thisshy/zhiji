@@ -384,12 +384,14 @@ class Library:
         self.profile = config(root) if (root / "config.json").exists() else {}
         self.lock = threading.RLock()
 
-    def ingest(self):
+    def ingest(self, *, stop=None):
         with self.lock:
-            return self._ingest()
+            return self._ingest(stop)
 
-    def _ingest(self):
+    def _ingest(self, stop=None):
         changed = n = 0
+        if stop and stop.is_set():
+            return
         with connect(self.root) as db:
             known = dict(db.execute("SELECT id,fingerprint FROM local_threads"))
             # Prefer the most recent Codex title and archive status, independent of import time.
@@ -409,6 +411,8 @@ class Library:
                 if v["owner"] == "mine" and not get(db, "thread:" + tid):
                     known.pop(tid, None)
         for item in history.iter_threads(self.home, known):
+            if stop and stop.is_set():
+                return
             tid = item["id"]
             owner, reason = classify(item["title"], item["messages"], self.profile)
             with connect(self.root) as db:

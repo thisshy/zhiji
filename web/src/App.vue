@@ -11,6 +11,8 @@ import {
   UserRound,
   RefreshCw,
   MonitorSmartphone,
+  CirclePause,
+  Play,
   ChevronRight,
   ArrowRight,
   Bookmark,
@@ -296,7 +298,7 @@ const earlierMemories = computed(() => s.value?.memories.filter(m => currentItem
   (!m.replacedBy || m.replacedBy === currentItem.value.id)) || [])
 function letter(id: string) {
   open('letter', id)
-  if (!openedLetter.value?.read) {
+  if (!s.value?.paused && !openedLetter.value?.read) {
     api('letter/read', { id, enabled: true }).then(() => refresh()).catch(fail)
   }
 }
@@ -495,6 +497,12 @@ async function refresh(poll = false) {
     error.value = ''
     if (v.unchanged) return
     s.value = v
+    if (v.paused && !old?.paused) {
+      picks.value = []
+      reassignment.value = ''
+      removing.value = []
+      if (['confirm', 'newreport', 'codex'].includes(modal.value)) close()
+    }
     if (!v.running.talk) {
       if (old?.running.talk && v.talkStatus.status === 'error' && discussionId.value !== v.talkStatus.id)
         notify('这次没有收到回复，点开原来的话题可以重试。', true)
@@ -531,7 +539,7 @@ async function refresh(poll = false) {
     )
       actualDay.value = v.today
     if (
-      v.lastAnalysis.at &&
+      !v.paused && v.lastAnalysis.at &&
       v.lastAnalysis.at !== old?.lastAnalysis.at &&
       old &&
       !v.running.analysis &&
@@ -650,6 +658,9 @@ async function run(period = '') {
   })
   isAnalyzing.value = false
 }
+function pauseDevice(enabled: boolean) {
+  submit('pause', { enabled }, close, enabled ? '已暂停，历史内容仍可查看' : '已恢复运行')
+}
 async function refreshLocal() {
   await submit('refresh', {})
 }
@@ -659,7 +670,7 @@ function review(t: Thread) {
     jump(t)
     return
   }
-  select(t.id)
+  if (!s.value?.paused) select(t.id)
 }
 function select(id: string) {
   picks.value = picks.value.includes(id) ? picks.value.filter((i) => i !== id) : [...picks.value, id]
@@ -765,6 +776,13 @@ onUnmounted(() => {
       </div>
     </header>
     <main class="frame" v-fold="nav.findIndex((n) => n.id === page)">
+      <div v-if="s.paused" class="pause-banner row" role="status">
+        <CirclePause :size="19" />
+        <span>{{ s.deviceName }}已暂停 · 仅查看</span>
+        <button class="text-link push" :disabled="busy" @click="pauseDevice(false)">
+          <Play :size="14" />恢复运行
+        </button>
+      </div>
       <button class="notice" v-if="error" @click="refresh()">{{ error }} 点击重试</button>
       <Today
         v-if="page === 'today'"
@@ -820,7 +838,7 @@ onUnmounted(() => {
               <button
                 :aria-label="i.feedback.star ? '取消收藏' : '收藏'"
                 :class="{ saved: i.feedback.star }"
-                :disabled="busy"
+                :disabled="s.paused || busy"
                 class="push icon-btn"
                 @click="star(i, $event)"
                 :aria-pressed="!!i.feedback.star"
@@ -856,7 +874,7 @@ onUnmounted(() => {
           <div class="row growth-tools">
             <button class="border-btn" @click="openCalendar()"><CalendarDays :size="16" />日历</button>
             <button
-              v-if="timeline === '回顾'" class="solid"
+              v-if="!s.paused && timeline === '回顾'" class="solid"
               @click="s.analysisOptions.access.history ? open('newreport') : open('settings', '记忆与权限')"
               :disabled="analyzing"
             >
@@ -900,10 +918,10 @@ onUnmounted(() => {
             </div>
           </button>
           <p v-if="!s.reports.length" class="panel empty">
-            选择一个月或一年，从那段时间的对话中生成第一份回顾。
+            {{ s.paused ? '暂无回顾。' : '选择一个月或一年，从那段时间的对话中生成第一份回顾。' }}
           </p>
         </div>
-        <TalkHistory v-if="timeline === '聊过'" :topics="discussed" :answers="replyHistory" @answer="open('question', $event)"
+        <TalkHistory v-if="timeline === '聊过'" :paused="s.paused" :topics="discussed" :answers="replyHistory" @answer="open('question', $event)"
           @open="discuss" @temporary="temporaryTopic = ''" @remove="confirmRemoval"
           @pin="(id, enabled) => submit('talk/pin', { id, enabled })" />
       </div>
@@ -978,10 +996,10 @@ onUnmounted(() => {
               <ChevronRight />
             </button>
             <button class="setting" @click="openLibrary('mine')">
-              <Search /><span><strong>对话与归属</strong><small>按标题查找，批量调整</small></span
+              <Search /><span><strong>对话与归属</strong><small>{{ s.paused ? '按标题查找' : '按标题查找，批量调整' }}</small></span
               ><ChevronRight />
             </button>
-            <button class="setting" :disabled="busy || !!s.running.refresh" @click="refreshLocal">
+            <button v-if="!s.paused" class="setting" :disabled="busy || !!s.running.refresh" @click="refreshLocal">
               <RefreshCw :class="{ spin: !!s.running.refresh }" />
               <span
                 ><strong>{{ s.running.refresh ? '正在读取…' : '刷新本机对话' }}</strong>
@@ -1005,7 +1023,7 @@ onUnmounted(() => {
           </div>
           <div class="panel tools">
             <h2>分析与数据</h2>
-            <button v-if="!s.mobile" class="setting" @click="open('codex')">
+            <button v-if="!s.mobile && !s.paused" class="setting" @click="open('codex')">
               <MessagesSquare /><span
                 ><strong>在 Codex 中继续</strong
                 ><small>{{
@@ -1015,12 +1033,12 @@ onUnmounted(() => {
                 }}</small></span
               ><ArrowUpRight />
             </button>
-            <button class="setting" @click="open('settings','高级设置')">
+            <button v-if="!s.paused" class="setting" @click="open('settings','高级设置')">
               <SlidersHorizontal /><span><strong>高级设置</strong>
                 <small>分析模型、记忆与权限{{ s.mobile ? '' : '、归属规则' }}</small>
               </span><ChevronRight />
             </button>
-            <div class="row spread setting">
+            <div v-if="!s.paused" class="row spread setting">
               <Clock3 /><span
                 ><strong>{{
                   !s.analysisOptions.access.history
@@ -1112,7 +1130,7 @@ onUnmounted(() => {
             >{{ currentItem.kind || '记忆提议' }} · {{ label(currentItem.date, true) }}</span
           >
           <button
-            v-if="modal === 'insight'"
+            v-if="modal === 'insight' && !s.paused"
             class="push icon-btn"
             @click="star(currentItem, $event)"
             :aria-pressed="!!currentItem.feedback.star"
@@ -1121,7 +1139,7 @@ onUnmounted(() => {
           >
             <Bookmark :fill="currentItem.feedback.star ? 'currentColor' : 'none'" />
           </button>
-          <details v-if="modal === 'insight'" class="insight-menu" ref="menu">
+          <details v-if="modal === 'insight' && !s.paused" class="insight-menu" ref="menu">
             <summary class="icon-btn" aria-label="更多操作" title="更多操作"><Ellipsis :size="20" /></summary>
             <div class="menu-list">
               <button v-for="(text,k) in progressNames" :key="k" :disabled="busy"
@@ -1140,8 +1158,8 @@ onUnmounted(() => {
           <p v-if="currentItem.reason" class="detail follow-paragraph">{{ currentItem.reason }}</p>
           <p v-if="currentItem.action" class="detail follow-paragraph">{{ currentItem.action }}</p>
           <p v-if="currentItem.feedback.status === 'later'" class="muted small">暂缓至 {{ moment(currentItem.feedback.until) }}</p>
-          <button class="solid join-talk" @click="discuss(currentItem.id)">
-            <MessagesSquare :size="16" />{{ currentItem.talk.length ? '接着聊' : '和知己聊聊' }}
+          <button v-if="!s.paused || currentItem.talk.length" class="solid join-talk" @click="discuss(currentItem.id)">
+            <MessagesSquare :size="16" />{{ s.paused ? '查看聊天' : currentItem.talk.length ? '接着聊' : '和知己聊聊' }}
           </button>
         </template>
         <div v-else class="memory-path">
@@ -1155,7 +1173,7 @@ onUnmounted(() => {
           </button>
           <template v-else-if="currentItem.feedback.vote === 'agree' && earlierMemories.length">
             <label>替代哪条旧记忆
-              <select :disabled="busy" :value="currentItem.feedback.replaces || ''"
+              <select :disabled="s.paused || busy" :value="currentItem.feedback.replaces || ''"
                 @change="mark(currentItem, {replaces: ($event.target as HTMLSelectElement).value}, '已更新记忆关系')">
                 <option value="">不替代</option>
                 <option v-for="old in earlierMemories" :key="old.id" :value="old.id">{{ old.title }}</option>
@@ -1168,7 +1186,7 @@ onUnmounted(() => {
         <h3 class="section-label">原话</h3>
         <Sources :refs="currentItem.refs" @open="jump" />
         <div class="response" v-if="!currentItem.replacedBy">
-          <div class="row wrap">
+          <div v-if="!s.paused" class="row wrap">
             <button
               class="chip"
               :class="{ picked: currentItem.feedback.vote === 'agree' }"
@@ -1202,7 +1220,7 @@ onUnmounted(() => {
             </button>
           </div>
           <p v-if="currentItem.feedback.note && !editNote" class="written">{{ currentItem.feedback.note }}</p>
-          <template v-if="editNote">
+          <template v-if="editNote && !s.paused">
             <textarea
               ref="noteInput"
               v-model="feedbackText"
@@ -1233,7 +1251,8 @@ onUnmounted(() => {
         <span class="sub">{{ label(currentQuestion.date, true) }}</span>
         <h2 class="detail-title">{{ currentQuestion.prompt }}</h2>
         <p class="muted">{{ currentQuestion.hint }}</p>
-        <textarea
+        <p v-if="s.paused" class="written">{{ currentQuestion.answer?.text || '还没有回答。' }}</p>
+        <textarea v-else
           rows="5"
           v-model="modalDraft"
           aria-label="我的回答"
@@ -1242,7 +1261,7 @@ onUnmounted(() => {
           :disabled="busy"
           @keydown.ctrl.enter.prevent="!$event.isComposing && respond(currentQuestion, false)"
         ></textarea>
-        <div class="row spread">
+        <div v-if="!s.paused" class="row spread">
           <span class="sub"
             >{{ hasDraft(currentQuestion) ? '本页草稿 · ' : '' }}{{ modalDraft.length }} / 4000</span
           ><button
@@ -1255,10 +1274,10 @@ onUnmounted(() => {
         </div>
         <button
           class="text-link join-talk"
-          v-if="currentQuestion.answer?.text || currentQuestion.talk.length"
+          v-if="(!s.paused && currentQuestion.answer?.text) || currentQuestion.talk.length"
           @click="discuss(currentQuestion.id)"
         >
-          <MessagesSquare :size="16" />{{ currentQuestion.talk.length ? '接着聊' : '聊聊我保存的回答' }}
+          <MessagesSquare :size="16" />{{ s.paused ? '查看聊天' : currentQuestion.talk.length ? '接着聊' : '聊聊我保存的回答' }}
         </button>
         <h3 class="section-label">提问依据</h3>
         <Sources :refs="currentQuestion.refs" @open="jump" />
@@ -1422,6 +1441,7 @@ onUnmounted(() => {
         @refresh="loadModels"
         @fail="fail"
         @rules-saved="notify('归属规则已保存')"
+        @pause="pauseDevice"
         @save="submit('prefs', $event, close, '设置已保存')"
       />
       <template v-if="modal === 'history'">
@@ -1451,7 +1471,7 @@ onUnmounted(() => {
         ></label>
         <p class="muted small">
           {{
-            ownership === 'mine'
+            s.paused ? '暂停期间只能查看，恢复后可调整对话归属。' : ownership === 'mine'
               ? '只从本人对话中检索。勾选可批量移出，原有洞察会随依据一起撤下。'
               : '本机仅显示标题，待确认和其他人的对话不进入分析。确认是本人的，再移到「我的」。'
           }}
@@ -1468,6 +1488,7 @@ onUnmounted(() => {
           <div v-for="t in listing" :key="t.id" class="library-row">
             <input
               type="checkbox"
+              :disabled="s.paused"
               :aria-label="'勾选' + t.title"
               :checked="picks.includes(t.id)"
               @change="select(t.id)"
@@ -1497,6 +1518,7 @@ onUnmounted(() => {
       v-if="currentTopic"
       :key="currentTopic.id"
       :item="currentTopic"
+      :paused="s.paused"
       :term="discussionTerm"
       :history="s.analysisOptions.access.history"
       :handoff="!s.mobile && s.analysisOptions.access.actions"
@@ -1513,7 +1535,7 @@ onUnmounted(() => {
     >
       <StatusIsland v-if="!target" :text="toast" :has-error="warning" />
     </Talk>
-    <TemporaryTalk v-if="temporaryTopic !== null" :topic="temporaryTopic"
+    <TemporaryTalk v-if="temporaryTopic !== null && !s.paused" :topic="temporaryTopic"
       @close="temporaryTopic = null" @denied="denyAccess" />
     <Dialog v-if="removing.length" title="删除聊天" class="remove-chat"
       @close="!busy && (removing = [])">
@@ -1557,6 +1579,17 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.pause-banner {
+  margin-top: 20px;
+  padding: 9px 16px;
+  border: 1px solid var(--tint-deep);
+  border-radius: 15px;
+  color: var(--teal);
+  background: var(--tint);
+  font-size: 14px;
+  gap: 8px;
+}
+.pause-banner button { flex-shrink: 0; }
 .mail-dot { width: 6px; height: 6px; background:var(--sun); border-radius:50%; }
 .detail-meta .sub { min-width:0; }
 .insight-menu { position:relative; }

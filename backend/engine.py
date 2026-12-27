@@ -110,7 +110,8 @@ class Discussion:
 
 
 class Client:
-    def __init__(self, root, timeout=210):
+    def __init__(self, root, timeout=210, *, stop=None):
+        self.stop = stop
         self.root = root
         self.pending = queue.Queue()
         self.temp = root / "app" / "scratch"
@@ -122,6 +123,8 @@ class Client:
         self.deltas = []
 
     def __enter__(self):
+        if self.stop and self.stop.is_set():
+            raise ModelError("本机已暂停。")
         env = os.environ.copy()
         for key in (
             "CODEX_THREAD_ID",
@@ -186,9 +189,14 @@ class Client:
 
     def wait(self, reqid=None):
         while True:
+            if self.stop and self.stop.is_set():
+                raise ModelError("本机已暂停。")
+            remaining = max(0.01, self.deadline - time.monotonic())
             try:
-                msg = self.pending.get(timeout=max(0.01, self.deadline - time.monotonic()))
+                msg = self.pending.get(timeout=min(remaining, 0.5) if self.stop else remaining)
             except queue.Empty:
+                if time.monotonic() < self.deadline:
+                    continue
                 raise ModelError("Codex 响应超时。稍后可重新生成。") from None
             if not msg:
                 raise ModelError("本机 Codex 已断开。")
@@ -459,10 +467,10 @@ def _timeout(profile):
     return {"low": 210, "medium": 210, "high": 420, "xhigh": 600}.get(profile.effort, 1200)
 
 
-def temporary(root, prompt, schema, profile):
+def temporary(root, prompt, schema, profile, *, stop=None):
     """Use the selected model, never the user's persistence or memory settings."""
     access = Access(ownMemory=False, history=False, feedback=False)
-    with Client(root, timeout=_timeout(profile)) as client:
+    with Client(root, timeout=_timeout(profile), stop=stop) as client:
         tid = client.start_analysis(profile, access)
         return client.complete({
             "threadId": tid,
@@ -472,15 +480,24 @@ def temporary(root, prompt, schema, profile):
         })
 
 
-def analyze(root, prompt, schema, *, profile=None, period="", access=None, discussion=None):
+def ensure_active(db):
+    # Check inside the write transaction as well. A pause can arrive after the last token.
+    if local(db, "paused", False):
+        raise ModelError("本机已暂停。")
+
+
+def analyze(root, prompt, schema, *, profile=None, period="", access=None, discussion=None, stop=None):
     if access is None:
         with connect(root) as db:
             access = analysis_options(db).access
     profile = profile or Profile()
-    with Client(root, timeout=_timeout(profile)) as client:
+    with Client(root, timeout=_timeout(profile), stop=stop) as client:
         result = client.analyze(prompt, schema, profile, access, period, discussion)
+        if stop and stop.is_set():
+            raise ModelError("本机已暂停。")
         with connect(root) as db:
             db.execute("BEGIN IMMEDIATE")
+            ensure_active(db)
             info = dict(**client.used, at=stamp(), period=period)
             set_local(db, "last_model", info)
             if info.get("threadId"):

@@ -93,7 +93,7 @@ const notes = computed(() => {
   return scope.value === 'all' ? all.slice(0, 3) : all
 })
 watch(
-  [term, scope, exact, () => props.state.libraryRev],
+  [term, scope, () => props.state.paused || exact.value, () => props.state.libraryRev],
   ([q, kind, isExact], _, onCleanup) => {
     cursor.value = -1
     results.value = []
@@ -176,11 +176,12 @@ onMounted(async () => {
       ><button
         v-if="term && scope !== 'journal' && scope !== 'trail'"
         class="exact push"
-        title="切换精确匹配和智能匹配"
-        :aria-pressed="exact"
+        :title="state.paused ? '暂停期间仅精确匹配' : '切换精确匹配和智能匹配'"
+        :disabled="state.paused"
+        :aria-pressed="state.paused || exact"
         @click="exact = !exact"
       >
-        {{ exact ? '精确匹配' : '智能匹配' }}
+        {{ state.paused || exact ? '精确匹配' : '智能匹配' }}
       </button></template
     >
     <div class="finder">

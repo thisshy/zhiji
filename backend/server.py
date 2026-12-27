@@ -106,7 +106,7 @@ def create_app(worker, *, mobile=False):
     host, peer = phone.host, phone.peer
     allowed = {f"{host}:{REMOTE}"} if mobile else {f"localhost:{PORT}", f"127.0.0.1:{PORT}"}
     dist = web_dir(root)
-    if not mobile:
+    if not mobile and not worker.paused:
         worker.search.warmup()
 
     @app.middleware("http")
@@ -138,6 +138,18 @@ def create_app(worker, *, mobile=False):
                 return Response(status_code=413)
             if request.headers.get("x-zhiji") != "1" and not url_path.startswith("/api/export/"):
                 return Response(status_code=403)
+            if worker.paused and (
+                url_path == "/api/models"
+                or (
+                    request.method == "POST"
+                    and url_path not in {"/api/pause", "/api/excerpts", "/api/mobile-access"}
+                )
+            ):
+                return JSONResponse(
+                    {"detail": "这台电脑已暂停，请先恢复运行。"},
+                    status_code=409,
+                    headers={"Cache-Control": "no-store"},
+                )
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
@@ -179,6 +191,11 @@ def create_app(worker, *, mobile=False):
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from None
         return {"enabled": phone.enabled}
+
+    @app.post("/api/pause")
+    def pause(data: AccessSetting):
+        worker.set_paused(data.enabled)
+        return {"paused": worker.paused}
 
     @app.get("/api/state")
     def read(since: str = ""):
@@ -356,7 +373,7 @@ def create_app(worker, *, mobile=False):
         if not worker.temporary_lock.acquire(blocking=False):
             raise HTTPException(409, "上一条临时消息还在处理，请稍后重试。")
         try:
-            result = dialogue.temporary(root, data)
+            result = worker.temporary_reply(data)
             if mobile and not phone.permits(peer, fresh=True):
                 raise HTTPException(401, "此手机暂未获准访问")
             return result
@@ -489,7 +506,7 @@ def create_app(worker, *, mobile=False):
             return []
         with connect(root) as db:
             db.execute("BEGIN")
-            return discover(db, worker.search, term, role, mode == "smart")
+            return discover(db, worker.search, term, role, mode == "smart" and not worker.paused)
 
     @app.post("/api/analyze")
     def analyze(data: Analysis):

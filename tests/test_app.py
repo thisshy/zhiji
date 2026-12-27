@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from backend import snapshot, thinking
 from backend.common import connect, get, put, setup, stamp
-from backend.engine import ModelError
+from backend.engine import Client, ModelError
 from backend.library import classify, publish
 from backend.server import create_app
 from backend.tasks import Worker
@@ -360,6 +360,66 @@ class ServiceTest(unittest.TestCase):
                 db.execute("SELECT count(*) FROM replica WHERE kind='insight'").fetchone()[0], 1
             )
 
+    def test_pause_is_local_read_only_and_survives_overwrite(self):
+        before = self.state()
+        with connect(self.root) as db:
+            revision = self.w._version(db)
+        self.assertFalse(before["paused"])
+        self.assertEqual(self.c.post("/api/pause", json={"enabled": True}).status_code, 200)
+        paused = self.c.get("/api/state", params={"since": before["rev"]}).json()
+        self.assertTrue(paused["paused"])
+        self.assertEqual(paused["stats"], before["stats"])
+        self.assertEqual(paused["prefs"], before["prefs"])
+        for path in ("analyze", "talk", "talk/temporary", "refresh", "feedback", "prefs", "identity"):
+            self.assertEqual(self.c.post("/api/" + path, json={}).status_code, 409, path)
+        self.assertEqual(self.c.get("/api/models").status_code, 409)
+        with patch.object(self.w.search, "_model") as model:
+            self.assertEqual(self.c.get("/api/search", params={"q": "排版"}).status_code, 200)
+            model.assert_not_called()
+        with connect(self.root) as db:
+            self.assertEqual(self.w._version(db), revision)
+            put(db, "preference:main", dict(name="小林", enabled=False), "desktop")
+        worker = Worker(self.root)
+        self.assertTrue(worker.paused)
+        with patch.object(worker.search, "warmup") as warm, patch.object(worker, "queue") as queue:
+            create_app(worker)
+            worker.start()
+            self.addCleanup(worker.scheduler.shutdown)
+            worker.tick()
+            queue.assert_not_called()
+            warm.assert_not_called()
+            worker.set_paused(False)
+            worker.set_paused(False)
+            queue.assert_called_once_with("refresh", worker._start)
+        self.assertEqual(snapshot.state(worker)["prefs"]["name"], "小林")
+        self.assertFalse(Worker(self.root).paused)
+
+    def test_pause_stops_running_analysis_and_blocks_followups(self):
+        del self.w.queue
+        client = Client(self.root, timeout=0.2, stop=self.w._pause)
+        self.w.set_paused(True)
+        with self.assertRaisesRegex(ModelError, "暂停"):
+            client.wait()
+        self.assertFalse(self.w.queue("refresh", self.w.refresh))
+        with patch.object(self.w.history, "ingest") as ingest, patch("backend.tasks.engine.analyze") as run:
+            self.w.analyze()
+            self.w._closed_periods()
+            ingest.assert_not_called()
+            run.assert_not_called()
+        with patch.object(self.w, "queue"), patch.object(self.w.search, "warmup"):
+            self.w.set_paused(False)
+            with self.assertRaisesRegex(ModelError, "暂停"):
+                client.wait()
+
+    def test_pause_during_generation_does_not_publish_the_result(self):
+        def pause_before_commit(root, prompt, schema):
+            self.w.set_paused(True)
+            return generated(prompt, schema)
+
+        with self.assertRaisesRegex(ModelError, "暂停"):
+            thinking.daily(self.root, "laptop", generate=pause_before_commit)
+        self.assertEqual(self.state()["days"], [])
+
     def test_scheduling(self):
         calls = []
         self.w.queue = lambda *args: calls.append(args[0])
@@ -382,7 +442,7 @@ class ServiceTest(unittest.TestCase):
     def test_daily_result_arriving_during_scan_prevents_duplicate_analysis(self):
         daily = thinking.daily
 
-        def finish():
+        def finish(*, stop):
             daily(self.root, "laptop", generate=self.gen)
 
         with (

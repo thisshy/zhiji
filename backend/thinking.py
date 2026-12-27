@@ -719,6 +719,7 @@ def daily(root, device, today=None, search=None, generate=engine.analyze, option
     with connect(root) as db:
         # Generation may take minutes. Do not publish a response influenced by withdrawn data.
         db.execute("BEGIN IMMEDIATE")
+        engine.ensure_active(db)
         if previous(db, today, options.access) != prior:
             raise engine.ModelError("分析期间反馈或对话有变化，请重新生成。")
         verify_samples(db, samples, refmap, 215)
@@ -862,6 +863,7 @@ title 为一句具体简洁的主题，lead 在 130 字内点出本期改变，s
     )
     with connect(root) as db:
         db.execute("BEGIN IMMEDIATE")
+        engine.ensure_active(db)
         if previous(db, end, options.access) != prior:
             raise engine.ModelError("生成期间反馈或记忆有变化，请重新生成。")
         verify_samples(db, samples, refmap, 260)

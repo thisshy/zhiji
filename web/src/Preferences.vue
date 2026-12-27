@@ -18,6 +18,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   save: [settings: Prefs & { analysisOptions: AnalysisOptions; desktop?: View['desktop'] }]
+  pause: [enabled: boolean]
   refresh: []
   rulesSaved: []
   fail: [error: unknown]
@@ -63,7 +64,7 @@ function save() {
 </script>
 <template>
   <div class="preferences" ref="panel">
-    <div class="tabs" v-liquid>
+    <div v-if="!state.paused" class="tabs" v-liquid>
       <button
         v-for="h of headings"
         :key="h"
@@ -74,7 +75,17 @@ function save() {
         {{ h }}
       </button>
     </div>
-    <template v-if="tab === '常规'">
+    <label v-if="state.paused || tab === '常规'" class="setting split device-pause">
+      <span>
+        <strong>{{ state.mobile ? '暂停' + state.deviceName : '暂停本机' }}</strong>
+        <small>{{ state.paused
+          ? '当前只能查看已有内容。重启或同步后仍会暂停，关闭此开关即可恢复。'
+          : '立即停止收录、分析和聊天，保留已有内容。只影响' + state.deviceName + '。' }}</small>
+      </span>
+      <input type="checkbox" class="switch" :checked="state.paused" :disabled="busy"
+        @click.prevent="emit('pause', !state.paused)" />
+    </label>
+    <template v-if="!state.paused && tab === '常规'">
       <label class="setting split"
         >怎么称呼你<input type="text" maxlength="16" v-model="general.name" required
       /></label>
@@ -124,7 +135,7 @@ function save() {
         }}{{ state.mobile ? '开机和后台选项请在电脑上修改。' : '' }}
       </p>
     </template>
-    <template v-else-if="tab === '高级设置'">
+    <template v-else-if="!state.paused && tab === '高级设置'">
       <button class="setting advanced" :aria-expanded="section === '分析模型'" @click="toggle('分析模型')">
         <Brain /><span>分析模型<small>{{ description(options.daily, catalog) }}</small></span><ChevronDown />
       </button>
@@ -180,7 +191,7 @@ function save() {
         </Dialog>
       </template>
     </template>
-    <template v-else>
+    <template v-else-if="!state.paused">
       <h3 class="row"><Sparkles :size="17" />每日洞察</h3>
       <label class="setting split"
         ><span>每天最多几条<small>没有足够依据时会少给几条。</small></span>
@@ -231,7 +242,7 @@ function save() {
         }}
       </p>
     </template>
-    <div class="prefs-footer row spread">
+    <div v-if="!state.paused" class="prefs-footer row spread">
       <small v-if="invalid" class="sub">请检查模型与强度组合</small>
       <small v-else-if="!general.name.trim() || !general.time" class="sub">请补全称呼和时间</small>
       <small v-else class="sub">{{
@@ -264,6 +275,13 @@ function save() {
   min-height: 53px;
   padding: 12px 0;
   font-size: 15px;
+}
+.preferences .device-pause {
+  margin-block: 8px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--tint);
+  color: var(--teal);
 }
 .preferences .setting small {
   line-height: 1.6;

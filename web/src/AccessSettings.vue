@@ -76,7 +76,7 @@ const groups = [
       {
         key: 'keepThreads',
         label: '在 Codex 保留知己会话',
-        hint: '每次分析、回顾和回复独立保存，包含提供给模型的材料。可在 Codex 继续聊。',
+        hint: '同一段聊天在本机沿用一个 Codex 线程。分析和回顾单独保存，包含所用材料。',
       },
       {
         key: 'writeMemory',

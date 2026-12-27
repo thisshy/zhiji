@@ -9,7 +9,7 @@ from typing import Annotated
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import engine, thinking, voice
-from .common import connect, dump, get, put, records, scrub, stamp
+from .common import connect, dump, get, local, put, records, scrub, set_local, stamp
 from .library import conversations, owned, replaced_memories, visible
 from .options import analysis_options
 
@@ -63,8 +63,18 @@ def related(db, refs):
     return [text for _, text in sorted(details, reverse=True)[:5]]
 
 
-def context(db, request, options):
-    target, answer, turns = read(db, request)
+def recent(turns):
+    history = []
+    for t in turns[-10:]:
+        text = thinking.clean_quote(t["text"], 550)
+        reply = thinking.clean_quote(t["reply"], 420)
+        if text and reply:
+            history.append({"当时是": thinking.day(t["ts"]), "本人": text, "知己": reply})
+    return history
+
+
+def context(db, request, options, *, data=None, discussion=None):
+    target, answer, turns = data or read(db, request)
     samples, refmap, groups = [], {}, {}
     for ref in target["refs"] if options.access.history else []:
         tid, mid = ref["tid"], ref["mid"]
@@ -96,19 +106,12 @@ def context(db, request, options):
         thinking.clean_quote(target.get(field), 400)
         for field in ("prompt", "title", "lead", "reason", "action")
     ]
-    history = []
-    for t in turns[-10:] if options.access.feedback else []:
-        text = thinking.clean_quote(t["text"], 550)
-        reply = thinking.clean_quote(t["reply"], 420)
-        if text and reply:
-            history.append({"当时是": thinking.day(t["ts"]), "本人": text, "知己": reply})
     other = get(db, "feedback:" + request.id, {}) if options.access.feedback else {}
     prior = {
         "知己当初的提问或看法，可能有误": [x for x in opening if x],
         "本人已确认的相关记忆": related(db, target["refs"]) if options.access.ownMemory else [],
         "本人对原判断的评价": {"agree": "有帮助", "disagree": "不同意"}.get(other.get("vote"), ""),
         "本人补充": thinking.clean_quote(other.get("note"), 240),
-        "讨论经过": history,
     }
     if (
         options.access.feedback
@@ -117,10 +120,11 @@ def context(db, request, options):
         and answer.get("text")
     ):
         prior["本人现在保存的回答"] = thinking.clean_quote(answer["text"], 500)
-    prompt = (
+    prefix = (
         voice.EVIDENCE
         + "\n"
         + voice.REPLY
+        + "\n只按本轮的引用材料编号填写 sources，之前的编号不再适用。"
         + options.instructions()
         + (
             ""
@@ -130,21 +134,42 @@ def context(db, request, options):
         + "\n引用材料（编号、日期、说话人、片段）\n"
         + dump(samples)
         + "\n这次聊天的来由\n"
-        + dump(prior)
-        + "\n本人刚说\n"
-        + dump(thinking.clean_quote(request.text.strip(), 4000))
     )
-    return prompt, refmap, target
+    suffix = "\n本人刚说\n" + dump(thinking.clean_quote(request.text.strip(), 4000))
+
+    def render(previous):
+        history = recent(previous) if options.access.feedback else []
+        return prefix + dump({**prior, "讨论经过": history}) + suffix
+
+    if discussion is not None:
+        saved = local(db, "discussion:" + request.id)
+        if saved and saved["scope"] == thread_scope(options):
+            # Include new turns from the other computer, never revive a deleted turn.
+            known = set(saved["turns"])
+            if known and known.issubset(t["id"] for t in turns):
+                discussion.thread_id = saved["id"]
+                discussion.title = saved["title"]
+                discussion.continuation = render([t for t in turns if t["id"] not in known])
+    return render(turns), refmap, target
+
+
+def thread_scope(options):
+    # A resumed thread retains its old context, even if we omit it from the next prompt.
+    return {**options.access.model_dump(exclude={"actions"}), "outcomes": options.outcomes}
 
 
 def reply(root, device, request, generate=None):
     with connect(root) as db:
         db.execute("BEGIN")
         options = analysis_options(db)
-        prompt, refmap, target = context(db, request, options)
+        data = read(db, request)
+        discussion = engine.Discussion() if options.access.keepThreads else None
+        prompt, refmap, target = context(db, request, options, data=data, discussion=discussion)
+        turn_ids = [turn["id"] for turn in data[2]]
     produce = generate or engine.analyze
     result = produce(
-        root, prompt, SCHEMA, profile=options.daily, period="talk", access=options.access
+        root, prompt, SCHEMA, profile=options.daily, period="talk", access=options.access,
+        discussion=discussion,
     )
     text = thinking.clean_quote(result.get("reply"), 1300)
     numbers = result.get("sources")
@@ -154,10 +179,11 @@ def reply(root, device, request, generate=None):
     with connect(root) as db:
         db.execute("BEGIN IMMEDIATE")
         current = analysis_options(db)
-        if current.access != options.access or context(db, request, current) != (
-            prompt,
-            refmap,
-            target,
+        latest = read(db, request)
+        if (
+            thread_scope(current) != thread_scope(options)
+            or [t["id"] for t in latest[2]] != turn_ids
+            or context(db, request, current, data=latest) != (prompt, refmap, target)
         ):
             raise engine.ModelError("你们聊的内容或资料刚刚变了，请重新发送。")
         # Keep turns independent so manual merges cannot overwrite either device's reply.
@@ -179,6 +205,16 @@ def reply(root, device, request, generate=None):
             ),
             device,
         )
+        # Commit the local association together with the validated reply. Thread IDs
+        # never enter the replicated chat records or come from a browser request.
+        binding = "discussion:" + request.id
+        if discussion and discussion.thread_id:
+            set_local(db, binding, {
+                "id": discussion.thread_id, "title": discussion.title,
+                "turns": [*turn_ids, key], "scope": thread_scope(options),
+            })
+        else:
+            db.execute("DELETE FROM settings WHERE k=?", (binding,))
 
 
 class TemporaryPair(BaseModel):
@@ -252,6 +288,7 @@ def remove(root, device, request):
                 removed_answers += 1
         remaining = conversations(db, owned(db))
         for target in {t["target"] for t in rows.values()}:
+            db.execute("DELETE FROM settings WHERE k=?", ("discussion:" + target,))
             if target not in remaining and get(db, "feedback:pin:" + target):
                 put(db, "feedback:pin:" + target, {}, device, deleted=True)
     return {"turns": len(rows), "answers": removed_answers}

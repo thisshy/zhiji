@@ -10,7 +10,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from backend import dialogue, engine, snapshot, thinking
-from backend.common import connect, put, records, set_local, setup, stamp
+from backend.common import connect, local, put, records, set_local, setup, stamp
 from backend.library import publish, unpublish
 from backend.server import create_app
 from backend.tasks import Worker
@@ -206,6 +206,90 @@ class Conversations(unittest.TestCase):
         self.assertEqual(len(row["talk"]), 1)
         self.client.post("/api/feedback", json={"id": card["id"], "star": True})
         self.assertEqual(len(snapshot.state(self.w)["insights"][0]["talk"]), 1)
+
+    def saved_discussions(self):
+        self.daily()
+        with connect(self.root) as db:
+            set_local(db, "analysis_options", dict(access=dict(agents=True, keepThreads=True)))
+        calls, threads = [], {}
+
+        def rpc(name, params):
+            calls.append((name, params))
+            if name == "config/read":
+                return {"config": {}}
+            if name == "thread/list":
+                self.assertTrue(params["currentAccountOnly"])
+                self.assertFalse(params["archived"])
+                return {"data": [threads[t] for t in params["includedThreadIds"] if t in threads]}
+            if name == "thread/start":
+                self.assertFalse(params["ephemeral"])
+                tid = "session-" + str(len(calls))
+                threads[tid] = dict(id=tid, ephemeral=False)
+                return dict(thread=threads[tid])
+            if name == "thread/resume":
+                self.assertNotIn("ephemeral", params)
+                self.assertNotIn("selectedCapabilityRoots", params)
+                self.assertEqual(params["sandbox"], "read-only")
+                self.assertFalse(params["config"]["features.shell_tool"])
+                return dict(thread=threads[params["threadId"]], sandbox={"type": "readOnly"}, approvalPolicy="never")
+            self.assertIn(name, ("thread/name/set", "turn/start"))
+            return {}
+
+        self.enterContext(patch.object(engine.Client, "__enter__", lambda client: client))
+        self.enterContext(patch.object(engine.Client, "call", side_effect=rpc))
+        self.enterContext(patch.object(engine.Client, "wait", return_value='{"reply":"收到了。","sources":[]}'))
+
+        def send(kind, text):
+            row = snapshot.state(self.w)[kind][0]
+            last = row["talk"][-1]["id"] if row["talk"] else ""
+            dialogue.reply(self.root, "laptop", dialogue.Request(id=row["id"], text=text, last=last))
+            return calls[-1][1]
+
+        return send, calls, threads
+
+    def test_one_local_codex_thread_per_topic_across_clients(self):
+        send, calls, threads = self.saved_discussions()
+        first = send("questions", "我选石桥。")
+        other = send("insights", "河边也很安静。")
+        again = send("questions", "还是那座桥。")
+        self.assertEqual(first["threadId"], again["threadId"])
+        self.assertNotEqual(other["threadId"], again["threadId"])
+        self.assertNotIn("我选石桥", again["additionalContext"]["zhiji"]["value"])
+        self.assertIn("还是那座桥", again["input"][0]["text"])
+        self.assertEqual([n for n, _ in calls].count("thread/name/set"), 2)
+        self.assertEqual([n for n, _ in calls].count("thread/resume"), 1)
+        with connect(self.root) as db:
+            sessions = local(db, "codex_sessions")
+            self.assertEqual([r["id"] for r in sessions], [first["threadId"], other["threadId"]])
+            self.assertNotIn(first["threadId"], str(list(records(db, "feedback"))))
+        self.assertEqual(len(threads), 2)
+
+    def test_unavailable_thread_recovers_but_wrong_identity_never_gets_input(self):
+        send, calls, threads = self.saved_discussions()
+        first = send("questions", "我选石桥。")
+        threads.clear()
+        again = send("questions", "改走小路吧。")
+        self.assertNotEqual(again["threadId"], first["threadId"])
+        self.assertIn("我选石桥", again["additionalContext"]["zhiji"]["value"])
+        with patch.object(engine.Client, "available_thread", return_value=True):
+            threads[again["threadId"]]["id"] = "unrelated"
+            with self.assertRaises(engine.ModelError):
+                send("questions", "还有别的路线吗？")
+        self.assertEqual(calls[-1][0], "thread/resume")
+        self.assertEqual([n for n, _ in calls].count("turn/start"), 2)
+
+    def test_deleted_turn_or_changed_scope_starts_clean(self):
+        send, _, _ = self.saved_discussions()
+        first = send("questions", "周末要去看石桥。")
+        send("questions", "改到明天。")
+        turn = snapshot.state(self.w)["questions"][0]["talk"][0]
+        dialogue.remove(self.root, "laptop", dialogue.Removal(turns=[turn["id"]]))
+        follow = send("questions", "想走得慢一点。")
+        self.assertNotEqual(first["threadId"], follow["threadId"])
+        self.assertNotIn("周末要去看石桥", follow["additionalContext"]["zhiji"]["value"])
+        with connect(self.root) as db:
+            set_local(db, "analysis_options", dict(access=dict(agents=True, keepThreads=True, history=False)))
+        self.assertNotEqual(send("questions", "先休息一会儿。")["threadId"], follow["threadId"])
 
     def test_temporary_chat_ignores_saving_and_never_joins_the_replica(self):
         with connect(self.root) as db:

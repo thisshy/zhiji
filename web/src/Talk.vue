@@ -50,6 +50,11 @@ const saved = computed(() => {
 const working = computed(
   () => !!props.pending || (props.status.id === props.item.id && props.status.status === 'working'),
 )
+// Keep the draft for retries, but only show the outgoing text in its bubble.
+const editor = computed({
+  get: () => working.value ? '' : draft.value,
+  set: (text: string) => { draft.value = text },
+})
 const error = computed(() =>
   props.status.id === props.item.id && props.status.status === 'error' ? props.status.message : '',
 )
@@ -171,13 +176,13 @@ watch(working, bottom)
         <textarea
           ref="entry"
           rows="2"
-          v-model="draft"
+          v-model="editor"
           :disabled="working"
           aria-label="跟知己说"
           maxlength="4000"
           enterkeyhint="send"
           @keydown.enter="onEnter"
-          :placeholder="turns.length ? '接着说…' : '你怎么想？'"
+          :placeholder="working ? '' : turns.length ? '接着说…' : '你怎么想？'"
         ></textarea>
         <button
           class="send solid"

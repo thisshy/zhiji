@@ -208,6 +208,10 @@ def reply(root, device, request, generate=None):
         # Commit the local association together with the validated reply. Thread IDs
         # never enter the replicated chat records or come from a browser request.
         binding = "discussion:" + request.id
+        # The persistent thread hasn't seen this turn. Leave its cursor where
+        # it was so the next continuation includes the local exchange.
+        if discussion and discussion.local_only:
+            return
         if discussion and discussion.thread_id:
             set_local(db, binding, {
                 "id": discussion.thread_id, "title": discussion.title,

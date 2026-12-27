@@ -31,6 +31,10 @@ class MissingThread(ModelError):
     """The local rollout disappeared between listing and resuming."""
 
 
+class ThreadBusy(ModelError):
+    """The desktop app or another App Server holds this thread's writer."""
+
+
 def locate():
     folder = Path(os.environ.get("LOCALAPPDATA", "")) / "OpenAI/Codex/bin"
     candidates = list(folder.glob("*/codex.exe"))
@@ -102,6 +106,7 @@ class Discussion:
     thread_id: str = ""
     title: str = ""
     continuation: str = ""
+    local_only: bool = False
 
 
 class Client:
@@ -191,6 +196,8 @@ class Client:
                 if error := msg.get("error"):
                     if error.get("code") == -32600 and error.get("message", "").startswith("no rollout found for thread id "):
                         raise MissingThread("原 Codex 会话已不存在。")
+                    if error.get("code") == -32600 and "already has an active writer" in error.get("message", ""):
+                        raise ThreadBusy("Codex 正在使用这段会话。")
                     raise ModelError(friendly(error))
                 return msg.get("result", {})
             if "method" in msg and "id" in msg:
@@ -312,11 +319,22 @@ class Client:
         if resume:
             if not saved or isolated:
                 raise ModelError("当前设置不允许继续已保留的会话。")
-            res = self.call("thread/resume", {**params, "threadId": resume, "excludeTurns": True})
-            if res["thread"]["id"] != resume:
-                raise ModelError("Codex 返回了其他会话，已停止发送。")
-            if res["thread"].get("status", {}).get("type") == "active":
-                raise ModelError("这个话题正在 Codex 里回复，请稍后再发。")
+            params.update(threadId=resume, excludeTurns=True)
+            try:
+                res = self.call("thread/resume", params)
+            except ThreadBusy:
+                # Desktop can hold an idle thread open. Read its history without
+                # taking its writer, persisting a second thread or generating memories.
+                saved = generate = False
+                overrides = {**overrides, "memories.generate_memories": False, "features.memories": native}
+                res = self.call("thread/fork", {**params, "ephemeral": True, "config": overrides})
+                if res["thread"].get("forkedFromId") != resume or res["thread"]["id"] == resume:
+                    raise ModelError("未能核对续聊来源，已停止发送。")
+            else:
+                if res["thread"]["id"] != resume:
+                    raise ModelError("Codex 返回了其他会话，已停止发送。")
+                if res["thread"].get("status", {}).get("type") == "active":
+                    raise ModelError("这个话题正在 Codex 里回复，请稍后再发。")
             if res["sandbox"]["type"] != "readOnly" or res["approvalPolicy"] != "never":
                 raise ModelError("Codex 未按只读方式恢复会话，已停止发送。")
         else:
@@ -363,12 +381,13 @@ class Client:
             if self.available_thread(discussion.thread_id):
                 resume = discussion.thread_id
         if resume:
-            # Never retry a failed turn or create a second thread on a transient error.
+            # Only handle conflicts before turn/start. Never replay a submitted turn.
             try:
                 tid = self.start_analysis(profile, access, resume=resume)
             except MissingThread:
                 resume = ""
         if resume:
+            discussion.local_only = tid != resume
             prompt = discussion.continuation
         else:
             tid = self.start_analysis(profile, access)
@@ -398,7 +417,10 @@ class Client:
                 title = session_title(period)
                 self.call("thread/name/set", {"threadId": tid, "name": title})
             params["environments"] = []
-            self.used.update(threadId=tid, title=title)
+            if resume and discussion.local_only:
+                self.used["localContinuation"] = True
+            else:
+                self.used.update(threadId=tid, title=title)
             # Keep generated context out of the chat bubble; it still belongs to
             # the persisted thread and may be used by Codex memory generation.
             params["additionalContext"] = {"zhiji": {"kind": "application", "value": prompt}}

@@ -231,7 +231,18 @@ class Conversations(unittest.TestCase):
                 self.assertNotIn("selectedCapabilityRoots", params)
                 self.assertEqual(params["sandbox"], "read-only")
                 self.assertFalse(params["config"]["features.shell_tool"])
-                return dict(thread=threads[params["threadId"]], sandbox={"type": "readOnly"}, approvalPolicy="never")
+                thread = threads[params["threadId"]]
+                if thread.get("busy"):
+                    raise engine.ThreadBusy()
+                return dict(thread=thread, sandbox={"type": "readOnly"}, approvalPolicy="never")
+            if name == "thread/fork":
+                self.assertTrue(params["ephemeral"] and params["excludeTurns"])
+                self.assertFalse(params["config"]["memories.generate_memories"])
+                self.assertEqual(params["sandbox"], "read-only")
+                return dict(
+                    thread=dict(id="scratch", forkedFromId=params["threadId"], ephemeral=True),
+                    sandbox={"type": "readOnly"}, approvalPolicy="never",
+                )
             self.assertIn(name, ("thread/name/set", "turn/start"))
             return {}
 
@@ -263,6 +274,38 @@ class Conversations(unittest.TestCase):
             self.assertEqual([r["id"] for r in sessions], [first["threadId"], other["threadId"]])
             self.assertNotIn(first["threadId"], str(list(records(db, "feedback"))))
         self.assertEqual(len(threads), 2)
+
+    def test_busy_desktop_keeps_the_original_thread_and_carries_local_turns_forward(self):
+        send, calls, threads = self.saved_discussions()
+        tid = send("questions", "我选石桥。")["threadId"]
+        threads[tid]["busy"] = True
+        self.assertEqual(send("questions", "明天就去。")["threadId"], "scratch")
+        follow = send("questions", "带上相机。")
+        self.assertIn("明天就去", follow["additionalContext"]["zhiji"]["value"])
+        with connect(self.root) as db:
+            self.assertTrue(local(db, "last_model")["localContinuation"])
+            self.assertEqual([r["id"] for r in local(db, "codex_sessions")], [tid])
+        threads[tid]["busy"] = False
+        resumed = send("questions", "还有什么？")
+        self.assertEqual(resumed["threadId"], tid)
+        self.assertIn("带上相机", resumed["additionalContext"]["zhiji"]["value"])
+        self.assertNotIn("带上相机", send("questions", "好。")["additionalContext"]["zhiji"]["value"])
+        methods = [name for name, _ in calls]
+        self.assertEqual(methods.count("thread/start"), 1)
+        self.assertEqual(methods.count("thread/name/set"), 1)
+        self.assertEqual(methods.count("thread/fork"), 2)
+        self.assertEqual(methods.count("turn/start"), 5)
+
+    def test_only_writer_conflict_triggers_thread_busy(self):
+        client = engine.Client(self.root)
+        for message, expected in (
+            ("thread example already has an active writer", engine.ThreadBusy),
+            ("invalid request", engine.ModelError),
+        ):
+            client.pending.put(dict(id=1, error=dict(code=-32600, message=message)))
+            with self.assertRaises(engine.ModelError) as result:
+                client.wait(1)
+            self.assertIs(type(result.exception), expected)
 
     def test_unavailable_thread_recovers_but_wrong_identity_never_gets_input(self):
         send, calls, threads = self.saved_discussions()

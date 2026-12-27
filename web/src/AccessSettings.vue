@@ -187,7 +187,7 @@ const last = computed(() => props.state.lastModel)
                 : '暂无原生记忆'
               : '未读取 Codex 记忆'
         }}
-        · {{ last.threadId ? '已保留会话' : '临时会话' }}{{ last.eligible ? ' · 可生成记忆' : '' }}
+        · {{ last.localContinuation ? '原会话占用，本轮保存在知己' : last.threadId ? '已保留会话' : '临时会话' }}{{ last.eligible ? ' · 可生成记忆' : '' }}
       </p>
       <p v-else>下次运行后会显示本次使用的设置。</p>
     </div>

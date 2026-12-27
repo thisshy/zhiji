@@ -185,6 +185,7 @@ export interface View {
     summaryAvailable?: boolean
     eligible?: boolean
     threadId?: string
+    localContinuation?: boolean
     model?: string
     effort?: string
     period?: string

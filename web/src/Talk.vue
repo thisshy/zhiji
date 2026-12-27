@@ -58,6 +58,12 @@ function send() {
   if (!text || props.busy || working.value) return
   emit('send', text, false)
 }
+function onEnter(event: KeyboardEvent) {
+  // Some IMEs signal candidate confirmation only with keyCode 229.
+  if (event.isComposing || event.keyCode === 229 || event.shiftKey || event.altKey) return
+  event.preventDefault()
+  if (!event.repeat) send()
+}
 async function bottom() {
   await nextTick()
   const body = feed.value?.closest('.dialog-body')
@@ -169,15 +175,15 @@ watch(working, bottom)
           :disabled="working"
           aria-label="跟知己说"
           maxlength="4000"
-          @keydown.ctrl.enter.prevent="!$event.isComposing && send()"
-          @keydown.meta.enter.prevent="!$event.isComposing && send()"
+          enterkeyhint="send"
+          @keydown.enter="onEnter"
           :placeholder="turns.length ? '接着说…' : '你怎么想？'"
         ></textarea>
         <button
           class="send solid"
           :disabled="busy || working || !draft.trim()"
           aria-label="发送给知己"
-          title="发送给知己 · Ctrl + Enter"
+          title="回车发送，Shift + 回车换行"
           @click="send"
         >
           <ArrowUp :size="20" />

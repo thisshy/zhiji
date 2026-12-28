@@ -36,7 +36,7 @@ import {
   Moon,
   MessagesSquare,
 } from 'lucide-vue-next'
-import { api, AccessDenied, stamp, moment, label, num, progressNames, type Progress } from './model'
+import { api, AccessDenied, stamp, moment, frequency, label, num, progressNames, type Progress } from './model'
 import type { View, Insight, Item, Question, Page, Thread, Ref, Feedback, Profile, Catalog } from './model'
 import { theme, themes, setTheme, dark } from './appearance'
 import { answerText, editAnswer, clearDrafts, discard, hasDraft } from './drafts'
@@ -1039,16 +1039,19 @@ onUnmounted(() => {
               </span><ChevronRight />
             </button>
             <div v-if="!s.paused" class="row spread setting">
-              <Clock3 /><span
-                ><strong>{{
+              <Clock3 /><button class="schedule-link" title="设置分析频率和时间" @click="open('settings')">
+                <strong>{{
                   !s.analysisOptions.access.history
                     ? '已暂停历史取材'
                     : s.prefs.enabled
-                      ? '每天 ' + s.prefs.time + ' 分析'
+                      ? frequency(s.analysisOptions.intervalDays) + ' ' + s.prefs.time + ' 分析'
                       : '已暂停自动分析'
-                }}</strong
-                ><small>最近一次 · {{ moment(s.days[0]?.ts) }}</small></span
-              >
+                }}</strong>
+                <small>最近一次 · {{ moment(s.days[0]?.ts) }}</small>
+                <small v-if="s.prefs.enabled && s.analysisOptions.access.history && s.nextAnalysisDay > s.today">
+                  下次分析 · {{ label(s.nextAnalysisDay) }} {{ s.prefs.time }}
+                </small>
+              </button>
               <button
                 class="text-link"
                 :disabled="analyzing"
@@ -1579,6 +1582,9 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.schedule-link { flex: 1; text-align: left; }
+.schedule-link:hover strong { color: var(--teal); }
+.schedule-link small { display: block; }
 .pause-banner {
   margin-top: 20px;
   padding: 9px 16px;

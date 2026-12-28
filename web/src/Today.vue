@@ -23,7 +23,7 @@ import {
   BookMarked,
   History,
 } from 'lucide-vue-next'
-import { label, type View, type Item, type Question, type Insight } from './model'
+import { label, frequency, type View, type Item, type Question, type Insight } from './model'
 import { answerText, discard, editAnswer, hasDraft } from './drafts'
 import Landscape from './Landscape.vue'
 import Mailbox from './Mailbox.vue'
@@ -208,7 +208,7 @@ const { card, rotate, swipe } = useDeck(
               <div class="row kicker">
                 <Sparkles :size="17" /> {{ current ? '今天想聊的' : '那天聊到的' }}
               </div>
-              <h2>{{ state.paused ? '先歇一会儿' : analyzing ? '正在整理最近的对话' : day ? '这次没有新洞察' : '今天还没分析' }}</h2>
+              <h2>{{ state.paused ? '先歇一会儿' : analyzing ? '正在整理最近的对话' : day ? '这次没有新洞察' : state.prefs.enabled && state.analysisOptions.access.history && state.nextAnalysisDay > state.today ? '今天没有安排分析' : '今天还没分析' }}</h2>
               <p v-if="state.paused">不会收录新对话或生成回顾，已有内容可以照常翻看。</p>
               <p v-else>
                 {{
@@ -217,7 +217,9 @@ const { card, rotate, swipe } = useDeck(
                     : !state.analysisOptions.access.history
                       ? '开启历史取材后就能生成洞察。'
                       : state.prefs.enabled
-                        ? '每天 ' + state.prefs.time + ' 自动分析。'
+                        ? state.nextAnalysisDay > state.today
+                          ? '下次分析在 ' + label(state.nextAnalysisDay) + ' ' + state.prefs.time + '。'
+                          : frequency(state.analysisOptions.intervalDays) + ' ' + state.prefs.time + ' 自动分析。'
                         : '已暂停自动分析。'
                 }}
               </p>

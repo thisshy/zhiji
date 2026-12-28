@@ -13,7 +13,7 @@ from . import dialogue, engine, snapshot, thinking
 from .common import ROOT, config, connect, get, init_db, local, prefs, set_local, stamp
 from .library import Library, facts
 from .mobile import PhoneAccess
-from .options import analysis_options
+from .options import analysis_options, next_analysis_day
 from .retrieval import SearchIndex
 
 log = logging.getLogger("zhiji")
@@ -174,17 +174,17 @@ class Worker:
             version = self._version(db)
             p = prefs(db)
             earlier = local(db, "last_try", {})
-            done = get(db, "reflection:" + today)
-            history_enabled = analysis_options(db).access.history
+            options = analysis_options(db)
+            due = next_analysis_day(db, today, options.intervalDays)
 
         if version != self._indexed:
             self.queue("index", self.index)
         if (
             "analysis" in self.running
             or not p["enabled"]
-            or not history_enabled
+            or not options.access.history
             or now.strftime("%H:%M") < p["time"]
-            or done
+            or due > today
         ):
             return
         if earlier.get("date") == today and (earlier["count"] >= 2 or stamp() - earlier["at"] < 3600):
@@ -198,7 +198,7 @@ class Worker:
         today = date.today().isoformat()
         if not manual:
             with connect(self.root) as db:
-                if get(db, "reflection:" + today):
+                if next_analysis_day(db, today, analysis_options(db).intervalDays) > today:
                     return
         self.progress("working", "正在整理最近对话…", period)
         try:
@@ -213,12 +213,12 @@ class Worker:
                 return
             if not manual:
                 with connect(self.root) as db:
-                    if get(db, "reflection:" + today):
+                    if next_analysis_day(db, today, analysis_options(db).intervalDays) > today:
                         set_local(
                             db,
                             "analysis",
                             dict(
-                                status="ok", message="今天的内容已生成。", at=stamp(), period=period
+                                status="ok", message="已按最新分析记录更新计划。", at=stamp(), period=period
                             ),
                         )
                         return

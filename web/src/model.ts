@@ -141,6 +141,7 @@ export interface AnalysisOptions {
   count: number
   focus: string
   letters: boolean
+  intervalDays: number
   autoReport: boolean
   outcomes: boolean
 }
@@ -174,6 +175,7 @@ export interface View {
   device: string
   deviceName: string
   today: string
+  nextAnalysisDay: string
   version: string
   prefs: Prefs
   analysisOptions: AnalysisOptions
@@ -248,6 +250,9 @@ export const moment = (ts: number | undefined, full = false) => {
     ':' +
     two(d.getMinutes())
   )
+}
+export function frequency(days: number) {
+  return days === 1 ? '每天' : '每 ' + days + ' 天'
 }
 export function label(iso: string, year = false) {
   const [y, m, d] = iso.split('-')

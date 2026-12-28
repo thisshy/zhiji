@@ -2,7 +2,7 @@
 
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -419,6 +419,42 @@ class ServiceTest(unittest.TestCase):
         with self.assertRaisesRegex(ModelError, "暂停"):
             thinking.daily(self.root, "laptop", generate=pause_before_commit)
         self.assertEqual(self.state()["days"], [])
+
+    def test_custom_interval_uses_latest_success_across_devices(self):
+        state = self.state()
+        self.assertEqual(state["analysisOptions"]["intervalDays"], 1)
+        payload = dict(state["prefs"], time="00:00", enabled=True)
+        for bad in (0, -1, 366, 1.5, True):
+            r = self.c.post("/api/prefs", json=dict(payload, analysisOptions={"intervalDays": bad}))
+            self.assertEqual(r.status_code, 422)
+        r = self.c.post("/api/prefs", json=dict(payload, analysisOptions={"intervalDays": 3}))
+        self.assertEqual(r.status_code, 200)
+        calls = []
+        def enqueue(name, *args):
+            calls.append(name)
+            return True
+
+        self.w.queue = enqueue
+        today = date.today()
+        with connect(self.root) as db:
+            self.assertEqual(get(db, "preference:main"), payload)
+            last = (today - timedelta(days=2)).isoformat()
+            put(db, "reflection:" + last, dict(date=last, ts=stamp(), keys=[]), "desktop")
+        self.w.tick()
+        self.assertNotIn("analysis", calls)
+        self.assertEqual(self.state()["nextAnalysisDay"], (today + timedelta(days=1)).isoformat())
+        self.assertEqual(self.c.post("/api/analyze", json={}).status_code, 200)
+        self.assertEqual(calls.count("analysis"), 1)
+        with connect(self.root) as db:
+            put(db, "reflection:" + last, {}, "desktop", deleted=True)
+            last = (today - timedelta(days=3)).isoformat()
+            put(db, "reflection:" + last, dict(date=last, ts=stamp(), keys=[]), "desktop")
+        self.w.tick()
+        self.assertEqual(calls.count("analysis"), 2)
+        self.daily()
+        self.w.tick()
+        self.assertEqual(calls.count("analysis"), 2)
+        self.assertEqual(self.state()["nextAnalysisDay"], (today + timedelta(days=3)).isoformat())
 
     def test_scheduling(self):
         calls = []

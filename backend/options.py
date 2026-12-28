@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Literal
 
@@ -54,6 +55,7 @@ class AnalysisOptions(Option):
     focus: Literal["均衡", "科研", "职业", "学习", "工作", "生活", "成长"] = "均衡"
     tone: Literal["自然", "直率", "温和"] = "自然"
     letters: bool = True
+    intervalDays: int = Field(default=1, strict=True, ge=1, le=365)
     autoReport: bool = True
     outcomes: bool = True
 
@@ -76,6 +78,18 @@ class AnalysisOptions(Option):
 
 def analysis_options(db):
     return AnalysisOptions.model_validate(local(db, "analysis_options", {}))
+
+
+def next_analysis_day(db, today, interval_days):
+    """Anchor the interval to completed daily results, including manual or imported ones."""
+    key = db.execute(
+        "SELECT max(k) FROM replica WHERE kind='reflection' AND deleted=0 AND k<=?",
+        ("reflection:" + today,),
+    ).fetchone()[0]
+    if not key:
+        return today
+    last = date.fromisoformat(key.removeprefix("reflection:"))
+    return max(today, (last + timedelta(days=interval_days)).isoformat())
 
 
 class DesktopOptions(Option):

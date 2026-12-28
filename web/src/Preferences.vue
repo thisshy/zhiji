@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch, nextTick } from 'vue'
 import { Check, RefreshCw, Clock3, SlidersHorizontal, Monitor, Brain, Sparkles, ChevronDown, ChevronRight, ShieldCheck, ListChecks } from 'lucide-vue-next'
-import { moment, type View, type Catalog, type AnalysisOptions, type Prefs } from './model'
+import { frequency, moment, type View, type Catalog, type AnalysisOptions, type Prefs } from './model'
 import { description, mismatch } from './models'
 import AccessSettings from './AccessSettings.vue'
 import ModelPicker from './ModelPicker.vue'
@@ -26,6 +26,17 @@ const emit = defineEmits<{
 const general = ref({ ...props.state.prefs })
 const pc = ref({ ...props.state.desktop })
 const options = ref<AnalysisOptions>(JSON.parse(JSON.stringify(props.state.analysisOptions)))
+const intervals = [1, 2, 3, 7]
+const custom = ref(!intervals.includes(options.value.intervalDays))
+const intervalValid = computed(() => {
+  const n = options.value.intervalDays
+  return Number.isInteger(n) && n >= 1 && n <= 365
+})
+function changeInterval(event: Event) {
+  const value = (event.target as HTMLSelectElement).value
+  custom.value = value === 'custom'
+  if (!custom.value) options.value.intervalDays = Number(value)
+}
 const headings = ['常规', '内容偏好', '高级设置']
 const section = ref(['分析模型', '记忆与权限'].includes(props.initial) ? props.initial : '')
 const tab = ref(section.value ? '高级设置' : props.initial || '常规')
@@ -51,7 +62,7 @@ function save() {
     section.value = '分析模型'
     return
   }
-  if (!general.value.name.trim() || !general.value.time) {
+  if (!intervalValid.value || !general.value.name.trim() || !general.value.time) {
     tab.value = '常规'
     return
   }
@@ -116,9 +127,22 @@ function save() {
       </template>
       <h3 class="row"><Clock3 :size="16" />定时分析</h3>
       <label class="setting split"
-        >每天自动分析<input type="checkbox" class="switch" v-model="general.enabled"
+        >自动分析<input type="checkbox" class="switch" v-model="general.enabled"
+          @change="!general.enabled && !intervalValid && (options.intervalDays = state.analysisOptions.intervalDays)"
       /></label>
       <template v-if="general.enabled">
+        <label class="setting split">
+          <span>分析频率<small>仅对{{ state.deviceName }}生效</small></span>
+          <select :value="custom ? 'custom' : options.intervalDays" @change="changeInterval">
+            <option v-for="n in intervals" :key="n" :value="n">{{ frequency(n) }}</option>
+            <option value="custom">自定义</option>
+          </select>
+        </label>
+        <label v-if="custom" class="setting split">
+          <span>间隔天数<small>可填 1 至 365 的整数</small></span>
+          <input v-model.number="options.intervalDays" type="number" inputmode="numeric"
+            min="1" max="365" step="1" :aria-invalid="!intervalValid" />
+        </label>
         <label class="setting split">分析时间（北京时间）<input type="time" v-model="general.time" /></label>
         <label class="setting split"
           >分析完成后在电脑提醒<input type="checkbox" class="switch" v-model="general.notify"
@@ -131,7 +155,7 @@ function save() {
         /></label>
       </template>
       <p class="caption">
-        {{ general.enabled ? '错过时间会在当天启动后补做。' : '你仍可手动生成洞察和回顾。'
+        {{ general.enabled ? '从上次成功分析起算，手动分析也算。错过多次只补一次。' : '你仍可手动生成洞察和回顾。'
         }}{{ state.mobile ? '开机和后台选项请在电脑上修改。' : '' }}
       </p>
     </template>
@@ -244,11 +268,12 @@ function save() {
     </template>
     <div v-if="!state.paused" class="prefs-footer row spread">
       <small v-if="invalid" class="sub">请检查模型与强度组合</small>
+      <small v-else-if="!intervalValid" class="sub" role="alert">请填 1 至 365 的整数</small>
       <small v-else-if="!general.name.trim() || !general.time" class="sub">请补全称呼和时间</small>
       <small v-else class="sub">{{
-        tab === '常规' ? '启动、后台和自动回顾按电脑保存' : '保存在' + state.deviceName
+        tab === '常规' ? '频率、启动、后台和自动回顾按电脑保存' : '保存在' + state.deviceName
       }}</small>
-      <button class="solid" :disabled="busy" @click="save">保存设置 <Check :size="16" /></button>
+      <button class="solid" :disabled="busy || !intervalValid" @click="save">保存设置 <Check :size="16" /></button>
     </div>
   </div>
 </template>

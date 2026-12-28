@@ -21,7 +21,7 @@ from .common import (
     web_dir,
 )
 from .library import conversations, inventory, owned, replaced_memories, visible
-from .options import analysis_options, desktop_options
+from .options import analysis_options, desktop_options, next_analysis_day
 
 
 def collections(db):
@@ -72,14 +72,16 @@ def state(store, *, since=""):
     with connect(store.root) as db:
         db.execute("BEGIN")
         # A poll should not resend the entire reading history when nothing changed.
+        today = date.today().isoformat()
+        options = analysis_options(db)
         status = dict(
             paused=store.paused,
             search=store.search.status(paused=store.paused),
-            today=date.today().isoformat(),
+            today=today,
             lastScan=local(db, "last_scan", 0),
             lastAnalysis=local(db, "analysis", {}),
             lastModel=local(db, "last_model", {}),
-            analysisOptions=analysis_options(db).model_dump(),
+            analysisOptions=options.model_dump(),
             desktop=desktop_options(db).model_dump(),
             running=store.running.copy(),
             talkStatus=store.talk_status.copy(),
@@ -110,6 +112,7 @@ def state(store, *, since=""):
         return dict(
             **collections(db),
             prefs=prefs(db, store.cfg.get("default_name")),
+            nextAnalysisDay=next_analysis_day(db, today, options.intervalDays),
             stats=stats,
             device=store.device,
             deviceName=device_label(store.device),

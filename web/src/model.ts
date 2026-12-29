@@ -213,6 +213,7 @@ export interface View {
   search: { backend: string; count: number; vectors: number; ready: boolean }
 }
 export class AccessDenied extends Error {}
+export class VpnRequired extends Error {}
 export async function api<T = any>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const r = await fetch('/api/' + path, {
     signal,
@@ -221,6 +222,8 @@ export async function api<T = any>(path: string, body?: unknown, signal?: AbortS
     cache: 'no-store',
     body: body === undefined ? undefined : JSON.stringify(body),
   })
+  if (import.meta.env.MODE === 'android' && r.status === 503 && r.statusText === 'VPN unavailable')
+    throw new VpnRequired('请在手机上连接 Tailscale，返回知己后会自动重试。')
   if (r.status === 401) throw new AccessDenied('此手机暂未获准访问')
   if (!r.ok) {
     const e = await r.json().catch(() => null)

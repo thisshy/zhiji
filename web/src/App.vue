@@ -36,13 +36,15 @@ import {
   Moon,
   MessagesSquare,
 } from 'lucide-vue-next'
-import { api, AccessDenied, stamp, moment, frequency, label, num, progressNames, type Progress } from './model'
+import { api, AccessDenied, VpnRequired, stamp, moment, frequency, label, num, progressNames, type Progress } from './model'
 import type { View, Insight, Item, Question, Page, Thread, Ref, Feedback, Profile, Catalog } from './model'
 import { theme, themes, setTheme, dark } from './appearance'
 import { answerText, editAnswer, clearDrafts, discard, hasDraft } from './drafts'
 import { insightIcon, accent } from './insights'
 import { mismatch } from './models'
 import ZhiMark from './ZhiMark.vue'
+import { phone, handleBack } from './phone'
+import DevicePicker from './DevicePicker.vue'
 import Arrival from './Arrival.vue'
 import StatusIsland from './StatusIsland.vue'
 import { levels, level, motion, setMotion, burst } from './motion'
@@ -97,6 +99,11 @@ const panelNames: Record<Panel, string> = {
   newreport: '生成回顾',
   question: '那次提问',
   confirm: '更新今日内容',
+}
+if (phone) {
+  watch(dark, value => {
+    fetch('/_android/' + (value ? 'dark' : 'light')).catch(() => {})
+  }, { immediate: true })
 }
 const owners = { mine: '我的', unknown: '待确认', other: '其他人' }
 const codexSessions = ref<{ id: string; title: string }[]>([])
@@ -496,6 +503,7 @@ async function refresh(poll = false) {
     if (n !== refreshSeq) return
     error.value = ''
     if (v.unchanged) return
+    if (phone && (!v.mobile || v.device !== phone.id)) throw new AccessDenied()
     s.value = v
     if (v.paused && !old?.paused) {
       picks.value = []
@@ -551,9 +559,11 @@ async function refresh(poll = false) {
       }
     }
   } catch (e) {
+    if (n !== refreshSeq) return
     if (e instanceof AccessDenied) {
       denyAccess()
-    } else error.value = !navigator.onLine ? '当前网络已断开，联网后会自动重试。'
+    } else if (e instanceof VpnRequired) error.value = e.message
+    else error.value = !navigator.onLine ? '当前网络已断开，联网后会自动重试。'
       : s.value?.mobile || location.hostname.startsWith('100.') ? '暂时连不上电脑。请确认电脑在线、知己仍在后台，手机已连接 Tailscale。'
       : '本机服务暂时没有响应，正在重试。'
   } finally { window.clearTimeout(timer) }
@@ -705,7 +715,17 @@ function openPhoneLink() {
   finder.value = false
   open('link')
 }
+function phoneBack(event: Event) {
+  if (handleBack()) event.preventDefault()
+  else if (page.value !== 'today' || actualDay.value !== s.value?.today) {
+    if (s.value) {
+      showDay(s.value.today)
+      event.preventDefault()
+    }
+  }
+}
 onMounted(async () => {
+  if (phone) document.addEventListener('zhiji-back', phoneBack)
   const hash = location.hash
   if (hash && hash !== '#link') history.replaceState(null, '', location.pathname)
   await refresh()
@@ -722,6 +742,7 @@ onMounted(async () => {
   window.addEventListener('offline', offline)
 })
 onUnmounted(() => {
+  if (phone) document.removeEventListener('zhiji-back', phoneBack)
   clearTimeout(refreshTimer)
   clearTimeout(toastTimer)
   clearInterval(clock)
@@ -741,7 +762,11 @@ onUnmounted(() => {
   <template v-else>
     <header class="top">
       <div class="frame bar">
-        <button class="brand" @click="showDay(s.today)"><ZhiMark /><b>知己</b></button>
+        <div v-if="phone" class="row phone-brand">
+          <button class="brand" @click="showDay(s.today)"><ZhiMark /><b>知己</b></button>
+          <DevicePicker :offline="!!error" />
+        </div>
+        <button v-else class="brand" @click="showDay(s.today)"><ZhiMark /><b>知己</b></button>
         <nav v-liquid aria-label="主导航">
           <button
             v-for="n in nav"
@@ -1014,10 +1039,10 @@ onUnmounted(() => {
                 }}</small></span
               ><ChevronRight />
             </button>
-            <a v-else-if="s.peerUrl" class="setting" :href="s.peerUrl"
+            <a v-else-if="phone ? phone.dual : s.peerUrl" class="setting" :href="phone ? 'zhiji://switch' : s.peerUrl"
               ><MonitorSmartphone /><span
                 ><strong>切换到{{ s.device === 'laptop' ? '台式机' : '笔记本' }}</strong
-                ><small>打开另一台电脑上的知己</small></span
+                ><small>{{ phone ? '仅切换连接，不会同步数据' : '打开另一台电脑上的知己' }}</small></span
               ><ArrowUpRight
             /></a>
           </div>

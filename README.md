@@ -5,7 +5,8 @@
 <p align="center"><strong>回看 Codex 对话，每天最多三条洞察。</strong></p>
 
 <p align="center">
-  <a href="docs/windows.md">安装</a> ·
+  <a href="docs/windows.md">Windows 安装</a> ·
+  <a href="docs/android.md">安卓 APK</a> ·
   <a href="docs/guide.md">使用指南</a> ·
   <a href="#记忆与权限">记忆与权限</a> ·
   <a href="CHANGELOG.md">版本记录</a>
@@ -105,7 +106,7 @@
 
 搜索和索引在本机完成。分析与回复会把所选材料交给当前登录的 Codex，使用它的额度。自动分析始终只读。文件和服务器任务会先进入 Codex 草稿，由你确认发送。
 
-手机通过 [Tailscale 固定链接](docs/guide.md#在手机上打开) 访问指定电脑。笔记本和台式机各自运行，[手动合并记录](docs/guide.md#两台电脑之间同步)需要另备兼容工具。
+手机连上 Tailscale 后，可以用[安卓客户端](docs/android.md)或[固定链接](docs/guide.md#在手机上打开)访问已授权的电脑。在应用顶部切换电脑只改变连接，[手动同步记录](docs/guide.md#暂停本机与手动同步)需要另备兼容工具。
 
 ---
 

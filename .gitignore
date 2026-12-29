@@ -27,6 +27,11 @@ config*.json.bak
 *.bundle
 *.key
 *.pfx
+*.apk
+*.idsig
+*.keystore
+*.jks
+*.p12
 *.crt
 *.bak
 *.local.json

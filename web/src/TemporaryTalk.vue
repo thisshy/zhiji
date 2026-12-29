@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ArrowUp, MessageCircleDashed, ShieldCheck } from 'lucide-vue-next'
+import { phone } from './phone'
 import Dialog from './Dialog.vue'
 import { AccessDenied, api } from './model'
 
@@ -108,6 +109,8 @@ async function send() {
           autocorrect="off"
           spellcheck="false"
           aria-label="临时消息"
+          :enterkeyhint="phone ? 'send' : undefined"
+          @zhiji-send="send()"
           maxlength="4000"
           @keydown.ctrl.enter.prevent="!$event.isComposing && send()"
           @keydown.meta.enter.prevent="!$event.isComposing && send()"

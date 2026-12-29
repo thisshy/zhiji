@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { RotateCw } from 'lucide-vue-next'
+import { RotateCw, ArrowUpRight, Laptop, Monitor } from 'lucide-vue-next'
+import { phone } from './phone'
 import ZhiMark from './ZhiMark.vue'
 import Landscape from './Landscape.vue'
 defineProps<{ busy: boolean; error: string }>()
@@ -13,7 +14,24 @@ defineEmits<{ retry: [] }>()
         <ZhiMark />
       </div>
       <h1>知己</h1>
-      <template v-if="error"
+      <template v-if="phone">
+        <div class="entry-host">
+          <component :is="phone.id === 'laptop' ? Laptop : Monitor" :size="16" />
+          {{ error ? phone.name + ' 未连接' : '正在连接' + phone.name }}
+        </div>
+        <template v-if="error">
+          <p role="alert">{{ error }}</p>
+          <a class="solid vpn-launch" href="zhiji://tailscale">
+            打开 Tailscale <ArrowUpRight :size="17" />
+          </a>
+          <div class="row spread retry-row">
+            <button class="text-link" @click="$emit('retry')"><RotateCw :size="15" />重新连接</button>
+            <a v-if="phone.dual" class="text-link" href="zhiji://switch">切换到{{ phone.other }}</a>
+          </div>
+        </template>
+        <div v-else role="status" class="ripples" aria-label="正在连接"><i /><i /><i /></div>
+      </template>
+      <template v-else-if="error"
         ><p role="alert">{{ error }}</p>
         <button class="solid" @click="$emit('retry')"><RotateCw :size="17" />重试</button></template
       >
@@ -56,6 +74,16 @@ defineEmits<{ retry: [] }>()
   margin: 13px 0 20px;
   font-size: 28px;
 }
+.entry-host, .vpn-launch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+.entry-host { font-size: 14px; color: var(--teal); margin: 0 auto 12px; }
+.entry .enter .vpn-launch { margin: 0; background: var(--teal); color: var(--on-accent); }
+.entry .retry-row { gap: 12px; margin: 12px auto -8px; justify-content: space-evenly; flex-wrap: wrap; }
+.retry-row .text-link { font-size: 14px; min-height: 44px; }
 .entry .enter h2 {
   font-size: 18px;
   font-weight: 550;

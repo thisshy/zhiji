@@ -484,7 +484,14 @@ dialog .dust {
     opacity: 0.72;
   }
 }
+@keyframes show-bar {
+  from { opacity: 0.15; }
+}
 @media (max-width: 760px) {
+  /* A transform on this ancestor would move the fixed bottom navigation. */
+  [data-motion='full'] .bar {
+    animation-name: show-bar;
+  }
   dialog[open]:has(~ dialog[open]) {
     transform-origin: 50% 100%;
     translate: 0 -21px;

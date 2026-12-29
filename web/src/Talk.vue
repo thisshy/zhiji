@@ -182,6 +182,7 @@ watch(working, bottom)
           aria-label="跟知己说"
           maxlength="4000"
           enterkeyhint="send"
+          @zhiji-send="send()"
           @keydown.enter="onEnter"
           :placeholder="working ? '' : turns.length ? '接着说…' : '你怎么想？'"
         ></textarea>

@@ -217,6 +217,55 @@ class ServiceTest(unittest.TestCase):
     def allow(self, enabled=True):
         return self.c.post("/api/mobile-access", json=dict(enabled=enabled))
 
+    @patch("backend.mobile._tailscale")
+    def test_app_connection_must_be_explicitly_pinned_and_revocable(self, lookup):
+        phone, ip = "100.64.0.8", "100.64.0.7"
+        nodes = {
+            "original": dict(UserID=1, ID="phone", TailscaleIPs=[phone]),
+            "me": dict(UserID=1, ID="app", HostName="zhiji-android-1234abcd", TailscaleIPs=[ip]),
+            "other": dict(UserID=2, ID="other", HostName="zhiji-android-abcd1234", TailscaleIPs=["100.64.0.6"]),
+        }
+        who = {phone: "phone", ip: "app"}
+
+        def status(*args):
+            if args[0] == "status":
+                return dict(Self=dict(UserID=1), Peer=nodes)
+            return dict(Node=dict(StableID=who[args[-1]], Addresses=[args[-1] + "/32"]))
+
+        lookup.side_effect = status
+        route = "/api/mobile-client"
+        def authorize(node):
+            return self.c.post(route, json=dict(node=node))
+
+        self.assertEqual(authorize("app").status_code, 409)
+        self.assertEqual(self.allow().status_code, 200)
+        app = self.phone(ip)
+        self.assertEqual(app.get("/api/state").status_code, 403)
+        self.assertEqual(self.phone().get(route).status_code, 403)
+        self.assertEqual(self.phone().post(route, json=dict(node="app")).status_code, 403)
+        self.assertEqual(self.c.get(route).json()["candidates"], [
+            dict(id="app", name="zhiji-android-1234abcd", ip=ip)])
+        self.assertEqual(authorize("other").status_code, 409)
+        who[ip] = "reassigned"
+        self.assertEqual(authorize("app").status_code, 409)
+        who[ip] = "app"
+        self.assertEqual(authorize("app").status_code, 200)
+        self.assertTrue(app.get("/api/state").json()["mobile"])
+        self.assertEqual(self.phone(ip, Worker(self.root)).get("/api/state").status_code, 200)
+        self.assertEqual(app.post(route, json=dict(node="")).status_code, 403)
+        self.assertEqual(self.c.get(route).json()["approved"]["id"], "app")
+        who[ip] = "reassigned"
+        self.assertEqual(app.get("/").status_code, 403)
+        self.assertEqual(app.get("/api/state").status_code, 401)
+        self.assertEqual(self.phone().get("/api/state").status_code, 200)
+        who[ip] = "app"
+        self.assertEqual(authorize("").status_code, 200)
+        self.assertEqual(app.get("/api/state").status_code, 403)
+        self.assertEqual(authorize("app").status_code, 200)
+        self.assertEqual(self.allow(False).status_code, 200)
+        self.assertEqual(self.allow().status_code, 200)
+        self.assertEqual(app.get("/api/state").status_code, 403)
+
     @patch("backend.mobile.node_id", return_value="my-phone")
     def test_fixed_link_works_without_a_cookie_or_code(self, lookup):
         mobile = self.phone()

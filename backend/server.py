@@ -13,7 +13,7 @@ from typing import Literal
 from urllib.parse import quote
 
 import qrcode
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
@@ -51,6 +51,10 @@ class Excerpts(Content):
 
 class AccessSetting(Content):
     enabled: bool
+
+
+class AppClient(Content):
+    node: str = Field(max_length=128)
 
 
 class Settings(Content):
@@ -103,7 +107,7 @@ def create_app(worker, *, mobile=False):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     root = worker.root
     phone = worker.phone
-    host, peer = phone.host, phone.peer
+    host = phone.host
     allowed = {f"{host}:{REMOTE}"} if mobile else {f"localhost:{PORT}", f"127.0.0.1:{PORT}"}
     dist = web_dir(root)
     if not mobile and not worker.paused:
@@ -114,7 +118,8 @@ def create_app(worker, *, mobile=False):
         raw_host = request.headers.get("host", "")
         remote = request.client.host if request.client else ""
         url_path = request.url.path
-        if raw_host not in allowed or remote not in ({peer} if mobile else {"127.0.0.1", "::1"}):
+        local_client = remote in {"127.0.0.1", "::1"}
+        if raw_host not in allowed or not (phone.known_address(remote) if mobile else local_client):
             return Response(status_code=403)
         origin = request.headers.get("origin")
         if origin and origin != "http://" + raw_host:
@@ -142,7 +147,7 @@ def create_app(worker, *, mobile=False):
                 url_path == "/api/models"
                 or (
                     request.method == "POST"
-                    and url_path not in {"/api/pause", "/api/excerpts", "/api/mobile-access"}
+                    and url_path not in {"/api/pause", "/api/excerpts", "/api/mobile-access", "/api/mobile-client"}
                 )
             ):
                 return JSONResponse(
@@ -191,6 +196,22 @@ def create_app(worker, *, mobile=False):
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from None
         return {"enabled": phone.enabled}
+
+    @app.get("/api/mobile-client")
+    def mobile_clients():
+        if mobile:
+            raise HTTPException(403, "请在电脑端管理手机访问。")
+        return phone.clients()
+
+    @app.post("/api/mobile-client")
+    def mobile_client(data: AppClient):
+        if mobile:
+            raise HTTPException(403, "请在电脑端管理手机访问。")
+        try:
+            phone.set_client(data.node)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from None
+        return {"ok": True}
 
     @app.post("/api/pause")
     def pause(data: AccessSetting):
@@ -369,12 +390,12 @@ def create_app(worker, *, mobile=False):
         return ownership.suggestions(worker)
 
     @app.post("/api/talk/temporary")
-    def temporary_chat(data: dialogue.TemporaryRequest):
+    def temporary_chat(data: dialogue.TemporaryRequest, request: Request):
         if not worker.temporary_lock.acquire(blocking=False):
             raise HTTPException(409, "上一条临时消息还在处理，请稍后重试。")
         try:
             result = worker.temporary_reply(data)
-            if mobile and not phone.permits(peer, fresh=True):
+            if mobile and not phone.permits(request.client.host if request.client else "", fresh=True):
                 raise HTTPException(401, "此手机暂未获准访问")
             return result
         except engine.ModelError as exc:

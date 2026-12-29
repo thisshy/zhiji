@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { Check, ChevronDown, ChevronRight, Laptop, Monitor, ArrowUpRight } from 'lucide-vue-next'
-import { phone } from './phone'
+import { phone, link } from './phone'
 import Dialog from './Dialog.vue'
 
 defineProps<{ offline: boolean }>()
@@ -26,8 +26,13 @@ const shown = ref(false)
             <span><strong>{{ phone.other }}</strong><small>切换到这台电脑</small></span>
             <ChevronRight />
           </a>
-          <a class="setting" href="zhiji://tailscale">
-            <span><strong>打开 Tailscale</strong></span><ArrowUpRight />
+          <a v-if="phone.supportsLink" class="setting" :href="phone.independent ? 'zhiji://system' : 'zhiji://independent'">
+            <span v-if="phone.independent"><strong>改用手机 Tailscale</strong><small>当前为独立连接 · {{ link.name }}</small></span>
+            <span v-else><strong>使用独立连接</strong><small>可与 Clash 同时使用，首次需要登录授权</small></span>
+            <ChevronRight />
+          </a>
+          <a v-if="!phone.independent" class="setting" href="zhiji://tailscale">
+            <span><strong>打开手机 Tailscale</strong></span><ArrowUpRight />
           </a>
           <p v-if="phone.dual" class="muted small">切换只会更换连接。两台电脑的记录仍由你手动同步。</p>
         </div>

@@ -1,3 +1,5 @@
+import { phone } from './phone'
+
 export type Page = 'today' | 'insights' | 'growth' | 'me'
 export interface Ref {
   tid: string
@@ -215,15 +217,25 @@ export interface View {
 export class AccessDenied extends Error {}
 export class VpnRequired extends Error {}
 export async function api<T = any>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  let data = body === undefined ? undefined : JSON.stringify(body)
+  const headers: Record<string, string> = { 'X-Zhiji': '1', 'Content-Type': 'application/json' }
+  if (phone?.independent && data !== undefined) {
+    const id = window.ZhijiBody?.prepare(data)
+    if (!id) throw new Error('消息未发出，请稍后重试。')
+    headers['X-Zhiji-Request'] = id
+    data = undefined
+  }
   const r = await fetch('/api/' + path, {
     signal,
     method: body === undefined ? 'GET' : 'POST',
-    headers: { 'X-Zhiji': '1', 'Content-Type': 'application/json' },
+    headers,
     cache: 'no-store',
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: data,
   })
   if (import.meta.env.MODE === 'android' && r.status === 503 && r.statusText === 'VPN unavailable')
-    throw new VpnRequired('请在手机上连接 Tailscale，返回知己后会自动重试。')
+    throw new VpnRequired('Clash 保持开启，知己用独立连接。')
+  if (phone?.independent && r.status === 403) throw new AccessDenied()
+  if (phone?.independent && r.status === 502) throw new Error('暂时连不上电脑，请稍后重试。')
   if (r.status === 401) throw new AccessDenied('此手机暂未获准访问')
   if (!r.ok) {
     const e = await r.json().catch(() => null)

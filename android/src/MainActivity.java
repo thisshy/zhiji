@@ -7,7 +7,11 @@ import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.net.ConnectivityManager;
+import android.net.LinkProperties;
+import android.net.Network;
 import android.net.NetworkCapabilities;
+import android.os.Handler;
+import android.os.Looper;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -47,6 +51,9 @@ public final class MainActivity extends Activity {
     private String report;
     private FrameLayout frame;
     private WebView page;
+    private Tailnet tunnel;
+    private static final Handler lifecycle = new Handler(Looper.getMainLooper());
+    private static final Runnable stopTunnel = () -> new Thread(Tailnet::stop, "zhiji-stop").start();
 
     private static String address(String name) {
         return "laptop".equals(name) ? Computers.LAPTOP : Computers.DESKTOP;
@@ -137,16 +144,49 @@ public final class MainActivity extends Activity {
         options.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         options.setSupportMultipleWindows(false);
         CookieManager.getInstance().setAcceptCookie(false);
-        page.setWebViewClient(new Client(origin));
+        boolean independent = !Computers.EMULATOR && getPreferences(MODE_PRIVATE).getBoolean("independent", false);
+        tunnel = independent ? new Tailnet(this, getPreferences(MODE_PRIVATE), device) : null;
+        if (independent) page.addJavascriptInterface(tunnel, "ZhijiBody");
+        page.setWebViewClient(new Client(origin, tunnel));
         boolean dual = !Computers.DESKTOP.isEmpty() && !Computers.LAPTOP.isEmpty();
-        page.loadUrl(origin + "/?device=" + device + (dual ? "&dual=1" : ""));
+        page.loadUrl(origin + "/?device=" + device + (dual ? "&dual=1" : "")
+            + (Computers.EMULATOR ? "" : independent ? "&link=app" : "&link=system"));
     }
 
     private boolean vpnAvailable() {
         if (Computers.EMULATOR) return true;
         ConnectivityManager manager = getSystemService(ConnectivityManager.class);
-        NetworkCapabilities caps = manager.getNetworkCapabilities(manager.getActiveNetwork());
-        return caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
+        Network network = manager.getActiveNetwork();
+        NetworkCapabilities caps = manager.getNetworkCapabilities(network);
+        LinkProperties props = manager.getLinkProperties(network);
+        if (caps == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) || props == null) return false;
+        // An unrelated VPN (e.g. Clash) must not receive requests to the private API.
+        for (android.net.LinkAddress address : props.getLinkAddresses()) {
+            byte[] ip = address.getAddress().getAddress();
+            if (ip.length == 4 && ip[0] == 100 && (ip[1] & 0xc0) == 0x40
+                    && (Computers.PHONE.isEmpty() || Computers.PHONE.equals(address.getAddress().getHostAddress()))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void changeLink(boolean independent) {
+        if (Computers.EMULATOR || independent == (tunnel != null)) return;
+        getPreferences(MODE_PRIVATE).edit().putBoolean("independent", independent).apply();
+        removePage();
+        if (!independent) stopTunnel.run();
+        open();
+    }
+
+    private void signIn() {
+        Uri url = tunnel == null ? null : tunnel.loginUrl();
+        if (url == null) { toast("请刷新后再登录"); return; }
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE));
+        } catch (android.content.ActivityNotFoundException e) {
+            toast("未找到可用的浏览器");
+        }
     }
 
     private void switchDevice() {
@@ -179,7 +219,12 @@ public final class MainActivity extends Activity {
     private final class Client extends WebViewClient {
         private final String base;
 
-        Client(String base) { this.base = base; }
+        private final Tailnet connection;
+
+        Client(String base, Tailnet connection) {
+            this.base = base;
+            this.connection = connection;
+        }
 
         @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
             Uri url = req.getUrl();
@@ -187,9 +232,13 @@ public final class MainActivity extends Activity {
             String path = url.getEncodedPath();
             if (path == null) return denied(403);
             if (path.startsWith("/api/") && !req.isForMainFrame()) {
+                if (connection != null) return connection.request(req);
                 return vpnAvailable() ? null : denied(503);
             }
             if (!"GET".equals(req.getMethod())) return denied(403);
+            if (connection != null && path.equals("/_android/status") && !req.isForMainFrame()) {
+                return connection.status();
+            }
             if (path.equals("/_android/dark") || path.equals("/_android/light")) {
                 view.post(() -> { if (view == page) bars(path.endsWith("dark")); });
                 return new WebResourceResponse("text/plain", "UTF-8", new ByteArrayInputStream(new byte[0]));
@@ -223,6 +272,10 @@ public final class MainActivity extends Activity {
             String target = req.getUrl().toString();
             if (target.equals("zhiji://switch")) {
                 view.post(() -> { if (page == view) switchDevice(); });
+            } else if (target.equals("zhiji://independent") || target.equals("zhiji://system")) {
+                view.post(() -> { if (page == view) changeLink(target.equals("zhiji://independent")); });
+            } else if (target.equals("zhiji://login")) {
+                signIn();
             } else if (target.equals("zhiji://tailscale")) {
                 showVpn();
             } else if (target.startsWith(base + "/api/export/")) {
@@ -242,7 +295,7 @@ public final class MainActivity extends Activity {
     }
 
     private void saveReport(String period) {
-        if (!vpnAvailable()) { toast("请先连接 Tailscale"); return; }
+        if (tunnel == null && !vpnAvailable()) { toast("请先连接 Tailscale"); return; }
         report = period;
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
             .setType("text/html").putExtra(Intent.EXTRA_TITLE, "知己-" + period + ".html");
@@ -262,22 +315,30 @@ public final class MainActivity extends Activity {
         if (result != RESULT_OK || data == null || data.getData() == null || period == null) return;
         String url = origin + "/api/export/" + period;
         Uri destination = data.getData();
-        new Thread(() -> export(url, destination), "zhiji-export").start();
+        Tailnet connection = tunnel;
+        new Thread(() -> export(url, destination, connection), "zhiji-export").start();
     }
 
-    private void export(String address, Uri destination) {
+    private void export(String address, Uri destination, Tailnet connection) {
         HttpURLConnection conn = null;
         try {
-            if (!vpnAvailable()) throw new IOException();
-            conn = (HttpURLConnection) new URL(address).openConnection();
-            conn.setInstanceFollowRedirects(false);
-            conn.setConnectTimeout(8000);
-            conn.setReadTimeout(20000);
-            conn.setUseCaches(false);
-            conn.setRequestProperty("X-Zhiji", "1");
-            if (conn.getResponseCode() != 200 || conn.getContentType() == null
-                    || !conn.getContentType().startsWith("text/html")) throw new IOException();
-            try (InputStream in = conn.getInputStream();
+            URL url = new URL(address);
+            InputStream stream;
+            if (connection != null) {
+                stream = connection.export(url.getPath());
+            } else {
+                if (!vpnAvailable()) throw new IOException();
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setInstanceFollowRedirects(false);
+                conn.setConnectTimeout(8000);
+                conn.setReadTimeout(20000);
+                conn.setUseCaches(false);
+                conn.setRequestProperty("X-Zhiji", "1");
+                if (conn.getResponseCode() != 200 || conn.getContentType() == null
+                        || !conn.getContentType().startsWith("text/html")) throw new IOException();
+                stream = conn.getInputStream();
+            }
+            try (InputStream in = stream;
                  OutputStream out = getContentResolver().openOutputStream(destination, "wt")) {
                 if (out == null) throw new IOException();
                 byte[] chunk = new byte[16384];
@@ -313,11 +374,13 @@ public final class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        lifecycle.removeCallbacks(stopTunnel);
         page.onResume();
     }
 
     @Override protected void onPause() {
         page.onPause();
+        if (tunnel != null) lifecycle.postDelayed(stopTunnel, 120000);
         super.onPause();
     }
 

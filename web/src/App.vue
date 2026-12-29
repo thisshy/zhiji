@@ -43,8 +43,9 @@ import { answerText, editAnswer, clearDrafts, discard, hasDraft } from './drafts
 import { insightIcon, accent } from './insights'
 import { mismatch } from './models'
 import ZhiMark from './ZhiMark.vue'
-import { phone, handleBack } from './phone'
+import { phone, handleBack, prepareLink, link as androidLink } from './phone'
 import DevicePicker from './DevicePicker.vue'
+import MobileClient from './MobileClient.vue'
 import Arrival from './Arrival.vue'
 import StatusIsland from './StatusIsland.vue'
 import { levels, level, motion, setMotion, burst } from './motion'
@@ -389,7 +390,9 @@ function readerFail(e: unknown) {
 }
 function denyAccess() {
   ++refreshSeq
-  error.value = '这台电脑暂未允许本手机访问。请检查 Tailscale 和电脑上「我的 → 手机访问」的开关。'
+  error.value = phone?.independent
+    ? '请在' + phone.name + '上打开「我的 → 手机访问」，点「刷新设备」并允许以下设备。'
+    : '这台电脑暂未允许本手机访问。请检查 Tailscale 和电脑上「我的 → 手机访问」的开关。'
   s.value = undefined
   profiles.value = []
   picks.value = []
@@ -498,6 +501,11 @@ async function refresh(poll = false) {
   const controller = new AbortController()
   const timer = window.setTimeout(() => controller.abort(), 9000)
   try {
+    if (phone?.independent) {
+      const problem = await prepareLink(controller.signal)
+      if (n !== refreshSeq) return
+      if (problem) throw new VpnRequired(problem)
+    }
     const old = s.value,
       v = await api<View & { unchanged?: boolean }>('state' + (poll && old?.rev ? '?since=' + old.rev : ''), undefined, controller.signal)
     if (n !== refreshSeq) return
@@ -563,6 +571,7 @@ async function refresh(poll = false) {
     if (e instanceof AccessDenied) {
       denyAccess()
     } else if (e instanceof VpnRequired) error.value = e.message
+    else if (phone?.independent) error.value = '暂时连不上' + phone.name + '，请检查电脑上的知己和 Tailscale 是否在运行。'
     else error.value = !navigator.onLine ? '当前网络已断开，联网后会自动重试。'
       : s.value?.mobile || location.hostname.startsWith('100.') ? '暂时连不上电脑。请确认电脑在线、知己仍在后台，手机已连接 Tailscale。'
       : '本机服务暂时没有响应，正在重试。'
@@ -700,7 +709,8 @@ function refreshLoop() {
       if (!document.hidden) await refresh(true)
       refreshLoop()
     },
-    error.value ? 6500 : s.value && Object.keys(s.value.running).length ? 2300 : 26000,
+    phone?.independent && !s.value && androidLink.value.state === 'connecting' ? 1800
+      : error.value ? 6500 : s.value && Object.keys(s.value.running).length ? 2300 : 26000,
   )
 }
 watch(() => Object.keys(s.value?.running || {}).length, refreshLoop)
@@ -1393,7 +1403,7 @@ onUnmounted(() => {
         <label class="setting split phone-switch">
           <span
             ><strong>允许指定手机访问</strong>
-            <small>只认已指定的手机。关闭后，手机将无法继续读取这台电脑的记录。</small></span
+            <small>关闭后立即停止手机访问，并解除安卓独立连接的授权。</small></span
           >
           <input
             type="checkbox"
@@ -1403,10 +1413,11 @@ onUnmounted(() => {
             @click.prevent="togglePhone"
           />
         </label>
+        <MobileClient v-if="s.mobileEnabled && s.mobileReady && !s.mobile" />
         <div class="phone-card" v-if="phoneLink">
           <img :src="phoneLink.qr" alt="本机固定访问地址二维码" width="172" height="172" />
           <div>
-            <p class="sub">{{ s.deviceName }} · 固定链接</p>
+            <p class="sub">{{ s.deviceName }} · 手机网页</p>
             <p class="phone-address">{{ phoneLink.url }}</p>
             <button class="text-link" @click="copyLink"><Copy :size="15" />复制链接</button>
           </div>
@@ -1415,9 +1426,9 @@ onUnmounted(() => {
         <p class="muted" v-else-if="!s.mobileEnabled">开启后，手机可用上面的固定链接直接访问。</p>
         <p class="muted" v-else-if="!s.mobileReady">正在等待电脑连接 Tailscale。</p>
         <p class="muted" v-else>
-          打开手机上的 Tailscale，扫码或打开上面的链接。收藏到浏览器或添加到主屏幕，以后点开就能用。
+          使用网页时，在手机上连接 Tailscale，再扫码或打开链接。独立连接无需开启手机系统 VPN。
         </p>
-        <div class="privacy">两台电脑各有一个链接。打开对应电脑的知己，保持后台运行即可。</div>
+        <div class="privacy">两台电脑分别授权。使用时请让对应电脑上的知己保持运行。</div>
       </template>
       <template v-if="modal === 'codex' && !s.mobile">
         <template v-if="s.analysisOptions.access.actions">

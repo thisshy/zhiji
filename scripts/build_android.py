@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 from urllib.parse import urlsplit
 import zipfile
@@ -54,8 +55,47 @@ def endpoints(args):
     return desktop, laptop
 
 
+def build_tunnel(abi, output, env):
+    """Build an in-process tsnet library, never an Android VPN service."""
+    arch, triple = {
+        "arm64-v8a": ("arm64", "aarch64-linux-android28"),
+        "x86_64": ("amd64", "x86_64-linux-android28"),
+    }[abi]
+    host = {"win32": "windows-x86_64", "linux": "linux-x86_64", "darwin": "darwin-x86_64"}[sys.platform]
+    bindir = Path(env["ANDROID_NDK_HOME"]) / "toolchains/llvm/prebuilt" / host / "bin"
+    ext = ".exe" if os.name == "nt" else ""
+    toolchain = dict(env, GOOS="android", GOARCH=arch, CGO_ENABLED="1",
+                     CC=f'"{bindir / ("clang" + ext)}" --target={triple}',
+                     CXX=f'"{bindir / ("clang++" + ext)}" --target={triple}')
+    folder = ANDROID / "tailnet"
+    subprocess.run(["go", "build", "-mod=readonly", "-buildmode=c-shared", "-trimpath",
+                    "-ldflags", "-s -w -buildid=", "-o", output, "."],
+                   cwd=folder, env=toolchain, check=True)
+    # Ship the third-party notices with each private build.
+    modules = subprocess.check_output(
+        ["go", "list", "-mod=readonly", "-deps", "-f", "{{if .Module}}{{.Module.Path}}|{{.Module.Dir}}{{end}}", "."],
+        cwd=folder, env=toolchain, text=True, encoding="utf8")
+    goroot = subprocess.check_output(["go", "env", "GOROOT"], env=toolchain, text=True).strip()
+    notices = ["Go", (Path(goroot) / "LICENSE").read_text("utf8")]
+    for line in sorted(set(modules.splitlines())):
+        if "|" not in line:
+            continue
+        module, directory = line.split("|", 1)
+        if not directory or Path(directory) == folder:
+            continue
+        for f in sorted(Path(directory).iterdir()):
+            if f.is_file() and f.name.upper().startswith(("LICENSE", "NOTICE", "COPYING")):
+                notices.extend([module + "/" + f.name, f.read_text("utf8", errors="replace")])
+    return "\n\n".join(notices).encode("utf8")
+
+
 def build(args):
     desktop, laptop = endpoints(args)
+    phone = ""
+    if args.config:
+        raw_phone = json.loads(args.config.read_text("utf-8-sig")).get("mobile_peer")
+        if raw_phone:
+            phone = urlsplit(host_address(raw_phone)).hostname
     default = args.default or ("desktop" if desktop else "laptop")
     if not (desktop if default == "desktop" else laptop):
         raise ValueError("The default computer must have an address.")
@@ -103,6 +143,7 @@ final class Computers {{
     static final String DESKTOP = "{desktop}";
     static final String LAPTOP = "{laptop}";
     static final String DEFAULT = "{default}";
+    static final String PHONE = "{phone}";
     static final boolean EMULATOR = {str(args.emulator).lower()};
 }}
 """, encoding="utf8")
@@ -132,11 +173,17 @@ final class Computers {{
             "-d", classes, generated, *sorted((ANDROID / "src").rglob("*.java")))
         run(java / "java", "-cp", tools / "lib/d8.jar", "com.android.tools.r8.D8", "--release",
             "--min-api", "28", "--lib", jar, "--output", tmp, *classes.rglob("*.class"))
+        lib = tmp / "libzhiji.so"
+        if not args.emulator:
+            notices = build_tunnel(args.abi, lib, env)
         unsigned = tmp / "unsigned.apk"
         with zipfile.ZipFile(apk) as base, zipfile.ZipFile(unsigned, "w") as z:
             for entry in base.infolist():
                 z.writestr(entry.filename, base.read(entry), compress_type=entry.compress_type)
             z.write(tmp / "classes.dex", "classes.dex")
+            if not args.emulator:
+                z.write(lib, f"lib/{args.abi}/libzhiji.so", compress_type=zipfile.ZIP_DEFLATED)
+                z.writestr("assets/third-party.txt", notices, compress_type=zipfile.ZIP_DEFLATED)
         run(tools / "zipalign", "-f", "4", unsigned, tmp / "aligned.apk")
         signed = tmp / "signed.apk"
         signer = [java / "java", "-jar", tools / "lib/apksigner.jar"]
@@ -157,5 +204,6 @@ if __name__ == "__main__":
     parser.add_argument("--keystore", type=Path, required=True)
     parser.add_argument("--new-key", action="store_true")
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--abi", choices=["arm64-v8a", "x86_64"], default="arm64-v8a")
     parser.add_argument("--emulator", action="store_true", help="Separate test package using only adb reverse")
     build(parser.parse_args())

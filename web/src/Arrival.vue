@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { RotateCw, ArrowUpRight, Laptop, Monitor } from 'lucide-vue-next'
-import { phone } from './phone'
+import { phone, link } from './phone'
 import ZhiMark from './ZhiMark.vue'
 import Landscape from './Landscape.vue'
 defineProps<{ busy: boolean; error: string }>()
@@ -17,17 +17,26 @@ defineEmits<{ retry: [] }>()
       <template v-if="phone">
         <div class="entry-host">
           <component :is="phone.id === 'laptop' ? Laptop : Monitor" :size="16" />
-          {{ error ? phone.name + ' 未连接' : '正在连接' + phone.name }}
+          {{ phone.independent ? '独立连接 · ' + phone.name : error ? phone.name + ' 未连接' : '正在连接' + phone.name }}
         </div>
         <template v-if="error">
           <p role="alert">{{ error }}</p>
-          <a class="solid vpn-launch" href="zhiji://tailscale">
-            打开 Tailscale <ArrowUpRight :size="17" />
+          <template v-if="phone.independent">
+            <a v-if="link.state === 'login'" class="solid vpn-launch" href="zhiji://login">
+              去浏览器登录 <ArrowUpRight :size="17" />
+            </a>
+            <div v-else-if="link.state === 'connecting'" class="ripples" aria-label="正在连接"><i /><i /><i /></div>
+            <strong v-else-if="link.name" class="node-name">{{ link.name }}</strong>
+          </template>
+          <a v-else-if="phone.supportsLink" class="solid vpn-launch" href="zhiji://independent">
+            使用独立连接
           </a>
           <div class="row spread retry-row">
             <button class="text-link" @click="$emit('retry')"><RotateCw :size="15" />重新连接</button>
             <a v-if="phone.dual" class="text-link" href="zhiji://switch">切换到{{ phone.other }}</a>
           </div>
+          <a v-if="phone.independent" class="text-link mode-toggle" href="zhiji://system">改用手机 Tailscale</a>
+          <a v-else class="text-link mode-toggle" href="zhiji://tailscale">打开手机 Tailscale <ArrowUpRight :size="14" /></a>
         </template>
         <div v-else role="status" class="ripples" aria-label="正在连接"><i /><i /><i /></div>
       </template>
@@ -82,6 +91,18 @@ defineEmits<{ retry: [] }>()
 }
 .entry-host { font-size: 14px; color: var(--teal); margin: 0 auto 12px; }
 .entry .enter .vpn-launch { margin: 0; background: var(--teal); color: var(--on-accent); }
+.entry .mode-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 12px auto -8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  min-height: 44px;
+  color: var(--fade);
+}
+.entry .node-name { display: block; background: var(--tint); border-radius: 14px; padding: 11px 6px; font-size: 15px; color: var(--teal); user-select: text; }
 .entry .retry-row { gap: 12px; margin: 12px auto -8px; justify-content: space-evenly; flex-wrap: wrap; }
 .retry-row .text-link { font-size: 14px; min-height: 44px; }
 .entry .enter h2 {
@@ -91,6 +112,7 @@ defineEmits<{ retry: [] }>()
 .entry .enter p {
   font-size: 14px;
   max-width: 27em;
+  text-wrap: balance;
   line-height: 1.8;
   color: var(--fade);
   margin: 8px auto 23px;

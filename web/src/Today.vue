@@ -122,6 +122,7 @@ const { card, rotate, swipe } = useDeck(
         <p>{{ dateText }}<span class="sep">·</span>{{ weekday }}</p>
       </div>
       <div class="row date-controls">
+        <slot v-if="current && !state.paused" name="capture" />
         <button v-if="current && !state.paused" class="border-btn today-temporary" @click="emit('temporary')"
           title="临时聊天，关闭即清空" aria-label="临时聊天">
           <MessageCircleDashed :size="17" /><span>临时聊天</span>
@@ -159,6 +160,7 @@ const { card, rotate, swipe } = useDeck(
     >
       <CircleHelp />{{ state.lastAnalysis.message }}
     </div>
+    <slot v-if="current" name="brief" />
     <Mailbox v-if="current && unread.length" home :letters="unread"
       :enabled="state.analysisOptions.letters" @read="emit('letter', $event)" />
     <div class="today-grid" :class="{ focused: quietSide }">

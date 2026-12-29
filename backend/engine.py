@@ -94,8 +94,13 @@ def personal_memory(summary, owner_ids, excluded):
     return lines
 
 
+WORKSPACE_JOBS = {"项目整理", "论文推荐", "科研周报", "随手记"}
+
+
 def session_title(period):
-    kind = "讨论" if period == "talk" else period + " 回顾" if period else "今日洞察"
+    kind = period if period in WORKSPACE_JOBS else (
+        "讨论" if period == "talk" else period + " 回顾" if period else "今日洞察"
+    )
     return "知己 · " + kind + " · " + datetime.now().strftime("%m月%d日 %H:%M:%S")
 
 
@@ -439,6 +444,8 @@ class Client:
                 if period
                 else "今日洞察】今天有什么值得再想一想？"
             )
+            if period in WORKSPACE_JOBS:
+                question = "【知己 · " + period + "】按本次材料和要求整理。"
             if period == "talk" and "\n本人刚说\n" in prompt:
                 question = "【知己 · 讨论】\n" + json.loads(
                     prompt.split("\n本人刚说\n", 1)[1].split("\n", 1)[0]

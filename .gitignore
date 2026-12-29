@@ -23,6 +23,7 @@ memory/
 *.whl
 *.pem
 profile.json
+research.json
 config*.json.bak
 *.bundle
 *.key

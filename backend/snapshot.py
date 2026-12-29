@@ -88,7 +88,10 @@ def state(store, *, since=""):
             mobileEnabled=store.phone.enabled,
         )
         revision = db.execute("SELECT coalesce(max(seq),0) FROM replica").fetchone()[0]
-        token = dump([revision, status, getattr(store, "mobile_ready", False), store.device])
+        # A quick job can finish between two polls without writing any records.
+        # Include local changes in the hash, never send the desktop paths in state.
+        desk = [local(db, "research_" + key, {}) for key in ("runs", "options", "sources")]
+        token = dump([revision, status, getattr(store, "mobile_ready", False), store.device, desk])
         status["rev"] = hashlib.sha256(token.encode()).hexdigest()[:24]
         if since == status["rev"]:
             return None

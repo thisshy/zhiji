@@ -48,6 +48,11 @@ def config(root: Path = ROOT):
         for key in ("owner_names", "exclude_names", "owner_patterns", "exclude_patterns", "memory_exclusions", "default_name"):
             if key in profile:
                 cfg[key] = profile[key]
+    research_path = root / "research.json"
+    if research_path.is_file():
+        research = json.loads(research_path.read_text("utf-8-sig"))
+        cfg["research_hosts"] = research.get("hosts", {})
+        cfg["paper_topics"] = research.get("topics", "")
     return cfg
 
 

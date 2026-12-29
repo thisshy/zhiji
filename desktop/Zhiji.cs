@@ -6,6 +6,7 @@ using System.Net;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
+using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.VisualBasic.ApplicationServices;
 using Microsoft.Web.WebView2.Core;
@@ -166,6 +167,47 @@ namespace Zhiji
         }
     }
 
+    // Fixed Windows voice typing shortcut. The page cannot provide keys or text.
+    internal static class VoiceTyping
+    {
+        // This launcher builds for amd64. INPUT's union starts at offset 8.
+        [StructLayout(LayoutKind.Explicit, Size = 40)]
+        private struct Input
+        {
+            [FieldOffset(0)] internal uint type;
+            [FieldOffset(8)] internal ushort key;
+            [FieldOffset(12)] internal uint flags;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern short GetAsyncKeyState(int key);
+
+        [DllImport("user32.dll")]
+        private static extern uint SendInput(uint count, Input[] events, int size);
+
+        internal static bool Open()
+        {
+            const ushort win = 0x5B, h = 0x48;
+            const uint keyboard = 1, keyUp = 2;
+            // Do not turn an existing modifier into a different shortcut.
+            foreach (int key in new int[] { win, 0x5C, h, 0x10, 0x11, 0x12 })
+                if (GetAsyncKeyState(key) < 0) return false;
+            var sequence = new Input[] {
+                new Input { type = keyboard, key = win },
+                new Input { type = keyboard, key = h },
+                new Input { type = keyboard, key = h, flags = keyUp },
+                new Input { type = keyboard, key = win, flags = keyUp }
+            };
+            int size = Marshal.SizeOf(typeof(Input));
+            uint sent = SendInput(4, sequence, size);
+            if (sent == 4) return true;
+            // A partial delivery must not leave the Windows key pressed.
+            if (sent == 2) SendInput(1, new[] { sequence[2] }, size);
+            if (sent > 0) SendInput(1, new[] { sequence[3] }, size);
+            return false;
+        }
+    }
+
     internal sealed class ReaderWindow : Form
     {
         private static readonly string StateFile = Path.Combine(Program.Data, "window.txt");
@@ -177,10 +219,15 @@ namespace Zhiji
         private bool loaded;
         private bool maximized;
         private bool stopping;
+        private bool handlingMessage;
+        private int navigation;
         private static readonly string ClosedSignal = Path.Combine(Program.Root, "app", "window.closed");
 
         [DllImport("user32.dll")]
         private static extern bool ShowWindow(IntPtr window, int command);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
 
         public ReaderWindow(bool openLink)
         {
@@ -254,6 +301,57 @@ namespace Zhiji
             view.CoreWebView2.Navigate(Program.Home + "#link");
         }
 
+        private bool CurrentPage(WebView2 control, int page)
+        {
+            return loaded && !stopping && !Disposing && !IsDisposed && !control.IsDisposed &&
+                control == view && page == navigation && control.CoreWebView2.Source == Program.Home;
+        }
+
+        // Only the main document can trigger this event. Never register it on frames.
+        private async void DesktopMessage(WebView2 control, CoreWebView2WebMessageReceivedEventArgs args)
+        {
+            if (handlingMessage || args.Source != Program.Home) return;
+            string request = args.WebMessageAsJson;
+            bool folder = request == "\"zhiji:folder\"";
+            if (!folder && request != "\"zhiji:dictate\"") return;
+            int page = navigation;
+            handlingMessage = true;
+            try
+            {
+                if (!CurrentPage(control, page) || GetForegroundWindow() != Handle) return;
+                string selector = folder ? "button[data-zhiji-folder]:enabled" :
+                    "textarea[data-zhiji-dictate]:enabled:not([readonly])";
+                var web = control.CoreWebView2;
+                var allowed = await web.ExecuteScriptAsync(
+                    "window === window.top && document.hasFocus() && navigator.userActivation.isActive" +
+                    " && document.activeElement.matches('" + selector + "')");
+                // Do not run a modal dialog on the WebView2 callback stack.
+                await Task.Yield();
+                if (allowed != "true" || !CurrentPage(control, page) || GetForegroundWindow() != Handle) return;
+                object reply;
+                if (folder)
+                {
+                    using (var dialog = new FolderBrowserDialog {
+                        Description = "选择要关联的本机科研项目目录", ShowNewFolderButton = false
+                    })
+                    {
+                        string path = dialog.ShowDialog(this) == DialogResult.OK ? dialog.SelectedPath : "";
+                        reply = new { zhiji = "folder", path = path };
+                    }
+                }
+                else
+                {
+                    if (VoiceTyping.Open()) return;
+                    reply = new { zhiji = "dictate", error = "请把光标放在随手记输入框，松开其他键后按 Win + H。" };
+                }
+                if (CurrentPage(control, page))
+                    web.PostWebMessageAsJson(new JavaScriptSerializer().Serialize(reply));
+            }
+            catch (InvalidOperationException) { } // The user closed or replaced this page.
+            catch (ExternalException) { } // WebView2 or the native dialog closed.
+            finally { handlingMessage = false; }
+        }
+
         private async Task OpenAsync()
         {
             loaded = false;
@@ -278,10 +376,12 @@ namespace Zhiji
                 web.Settings.AreDevToolsEnabled = false;
                 web.Settings.AreBrowserAcceleratorKeysEnabled = false;
                 web.Settings.IsBuiltInErrorPageEnabled = false;
-                web.Settings.IsWebMessageEnabled = false;
+                web.Settings.IsWebMessageEnabled = true;
                 web.Settings.AreHostObjectsAllowed = false;
+                web.WebMessageReceived += (s, e) => DesktopMessage(control, e);
                 web.NewWindowRequested += (s, e) => e.Handled = true;
                 web.NavigationStarting += (s, e) => {
+                    navigation++;
                     if (!e.Uri.StartsWith(Program.Home, StringComparison.OrdinalIgnoreCase))
                         e.Cancel = true;
                 };

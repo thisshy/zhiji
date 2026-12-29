@@ -43,7 +43,7 @@ class Worker:
         self.search = SearchIndex(root / "data" / "search.db", root / "app" / "models")
 
     def start(self):
-        self.scheduler.add_job(self.tick, "interval", seconds=45, max_instances=1, coalesce=True)
+        self.scheduler.add_job(self._cycle, "interval", seconds=45, max_instances=1, coalesce=True)
         self.scheduler.start(paused=self.paused)
         if not self.paused:
             self.queue("refresh", self._start)
@@ -164,6 +164,11 @@ class Worker:
     def progress(self, status, message, period=""):
         with connect(self.root) as db:
             set_local(db, "analysis", dict(status=status, message=message, at=stamp(), period=period))
+
+    def _cycle(self):
+        from . import research
+        self.tick()
+        research.tick(self)
 
     def tick(self):
         if self.paused:

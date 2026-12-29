@@ -564,6 +564,9 @@ def create_app(worker, *, mobile=False):
                 headers={"Content-Disposition": f'attachment; filename="Zhiji-{period}.html"'},
             )
 
+    if not mobile:
+        from .research_api import routes
+        app.include_router(routes(worker))
     if dist.exists():
         app.mount("/", StaticFiles(directory=str(dist), html=True), name="app")
     return app

@@ -192,7 +192,9 @@ function save() {
         <div class="privacy">
           <div v-if="state.lastModel.model">
             上次{{
-              state.lastModel.period === 'talk' ? '讨论' : state.lastModel.period ? '回顾' : '分析'
+              state.lastModel.period === 'talk' ? '讨论'
+                : !state.lastModel.period ? '分析'
+                : /^\d{4}/.test(state.lastModel.period) ? '回顾' : state.lastModel.period
             }}实际使用
             {{ description({ model: state.lastModel.model, effort: state.lastModel.effort || '' }, catalog) }} ·
             {{ moment(state.lastModel.at) }}

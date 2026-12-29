@@ -1,6 +1,6 @@
 import { phone } from './phone'
 
-export type Page = 'today' | 'insights' | 'growth' | 'me'
+export type Page = 'today' | 'insights' | 'research' | 'growth' | 'me'
 export interface Ref {
   tid: string
   mid: string

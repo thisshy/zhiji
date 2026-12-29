@@ -2,7 +2,7 @@
 import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { level, play } from './motion'
 import { X, ArrowLeft } from 'lucide-vue-next'
-defineProps<{ title: string; back?: boolean; wide?: boolean }>()
+const props = defineProps<{ title: string; back?: boolean; wide?: boolean; locked?: boolean }>()
 const emit = defineEmits<{ close: []; return: [] }>()
 const dialog = ref<HTMLDialogElement>()
 let leaving = false
@@ -43,7 +43,7 @@ onMounted(() => {
 })
 async function request(kind: 'return' | 'close') {
   const el = dialog.value
-  if (!el || leaving) return
+  if (!el || leaving || props.locked) return
   leaving = true
   el.dataset.closing = 'true'
   const exit = play(
@@ -77,12 +77,12 @@ onBeforeUnmount(() => {
   >
     <div class="inside">
       <header class="modal-head">
-        <button v-if="back" @click="request('return')" class="icon-btn" aria-label="返回">
+        <button v-if="back" :disabled="locked" @click="request('return')" class="icon-btn" aria-label="返回">
           <ArrowLeft :size="19" />
         </button>
         <strong>{{ title }}</strong>
         <slot name="tools" />
-        <button @click="request('close')" class="icon-btn" aria-label="关闭">
+        <button :disabled="locked" @click="request('close')" class="icon-btn" aria-label="关闭">
           <X :size="21" />
         </button>
       </header>

@@ -339,7 +339,11 @@ def unpublish(db, tid, device):
     for key, value in list(records(db, "feedback")):
         if (value.get("target") in removed or value.get("opinion") in removed
                 or any(r["tid"] == tid for r in value.get("refs", []))):
-            put(db, key, {}, device, True)
+            if key.startswith("feedback:desk:"):
+                from .workspace import withdraw
+                withdraw(db, key, value, device)
+            else:
+                put(db, key, {}, device, True)
         elif value.get("replaces") in removed:
             put(db, key, {**value, "replaces": ""}, device)
     if removed:

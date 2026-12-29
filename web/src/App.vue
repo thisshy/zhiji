@@ -7,6 +7,8 @@ import {
   Waves,
   Sun,
   Compass,
+  Telescope,
+  Plus,
   Leaf,
   UserRound,
   RefreshCw,
@@ -55,6 +57,9 @@ import Landscape from './Landscape.vue'
 import Dialog from './Dialog.vue'
 import Sources from './Sources.vue'
 import Today from './Today.vue'
+import ResearchDesk from './ResearchDesk.vue'
+import DailyBrief from './DailyBrief.vue'
+import { desk, show as showDesk } from './research'
 import Talk from './Talk.vue'
 import TemporaryTalk from './TemporaryTalk.vue'
 import TalkHistory from './TalkHistory.vue'
@@ -83,6 +88,7 @@ type Panel =
 const nav = [
   { id: 'today', title: '今天', icon: Sun },
   { id: 'insights', title: '洞察', icon: Compass },
+  { id: 'research', title: '科研', icon: Telescope },
   { id: 'growth', title: '成长', icon: Leaf },
   { id: 'me', title: '我的', icon: UserRound },
 ] as const
@@ -138,6 +144,7 @@ const s = ref<View>(),
   selected = ref(''),
   actualDay = ref(''),
   now = ref(new Date())
+const primaryNav = computed(() => nav.filter(n => !s.value?.mobile || n.id !== 'research'))
 const error = ref(''),
   toast = ref('')
 const feedbackText = ref(''),
@@ -354,6 +361,7 @@ function openFinder(value = '') {
   finder.value = true
 }
 function shortcuts(e: KeyboardEvent) {
+  if (desk.panel) return
   if (e.isComposing || e.altKey || !s.value || modal.value || shelf.value || target.value || currentTopic.value || temporaryTopic.value !== null || removing.value.length) return
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault()
@@ -416,6 +424,7 @@ const activity = computed(() => {
   if (s.value?.running.talk) return '知己正在回复'
   if (analyzing.value) return s.value?.lastAnalysis.period ? '正在写回顾' : '正在整理今天的洞察'
   if (s.value?.running.refresh) return '正在读取本机对话'
+  if (!s.value?.mobile && s.value?.running.research && page.value !== 'research') return '正在整理科研资料'
   return ''
 })
 function notify(v: string, problem = false) {
@@ -777,9 +786,9 @@ onUnmounted(() => {
           <DevicePicker :offline="!!error" />
         </div>
         <button v-else class="brand" @click="showDay(s.today)"><ZhiMark /><b>知己</b></button>
-        <nav v-liquid aria-label="主导航">
+        <nav v-liquid aria-label="主导航" :class="{ expanded: !s.mobile }">
           <button
-            v-for="n in nav"
+            v-for="n in primaryNav"
             :key="n.id"
             :class="{ on: page === n.id }"
             :aria-current="page === n.id ? 'page' : undefined"
@@ -839,7 +848,16 @@ onUnmounted(() => {
         @temporary="temporaryTopic = ''"
         @respond="respond"
         @sources="open('sources')"
-      />
+      >
+        <template v-if="!s.mobile" #capture>
+          <button class="solid desk-quick" @click="showDesk('quick')"><Plus :size="17" />随手记</button>
+        </template>
+        <template v-if="!s.mobile" #brief>
+          <DailyBrief :state="s" @go="desk.tab = $event; goto('research')" />
+        </template>
+      </Today>
+      <ResearchDesk v-if="!s.mobile" :state="s" :active="page === 'research'" @jump="jump"
+        @notify="notify" @refresh="refresh()" @go="goto('research')" />
 
       <div v-if="page === 'insights'" class="page insights">
         <div class="page-head">
@@ -1058,6 +1076,9 @@ onUnmounted(() => {
           </div>
           <div class="panel tools">
             <h2>分析与数据</h2>
+            <button v-if="!s.mobile" class="setting" @click="showDesk('settings')">
+              <Telescope /><span><strong>科研与待办</strong><small>自动整理、论文推荐、周报和提醒</small></span><ChevronRight />
+            </button>
             <button v-if="!s.mobile && !s.paused" class="setting" @click="open('codex')">
               <MessagesSquare /><span
                 ><strong>在 Codex 中继续</strong

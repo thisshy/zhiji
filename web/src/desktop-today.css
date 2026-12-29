@@ -1,0 +1,135 @@
+/* The time of day belongs to the landscape. UI controls keep the selected theme. */
+.desktop-today {
+  --hill-paper: #ffefcf;
+  --hill-ink: #163a32;
+  --hill-body: #324d46;
+  --hill-accent: #175f4d;
+  --hill-glass: #fffdf3cf;
+  --hill-line: #fff9;
+}
+.desktop-today[data-scene='day'] { --hill-paper: #e3f6ff; }
+.desktop-today:is([data-scene='night'], [data-scene='dusk']) {
+  --hill-paper: #071c32;
+  --hill-ink: #fffefa;
+  --hill-body: #e1eef2;
+  --hill-accent: #aaf1da;
+  --hill-glass: #123040cf;
+  --hill-line: #dafffb5c;
+}
+.desktop-today[data-scene='dusk'] {
+  --hill-paper: #34283e;
+  --hill-accent: #ffdfaa;
+  --hill-glass: #402c43bf;
+}
+.desktop-today .replay-sky { display: grid; place-items: center; border-radius: 50%; width: 34px; height: 34px; }
+.desktop-today .replay-sky:hover { background: var(--honey); }
+.desktop-today .replay-sky svg { transition: rotate .35s ease; }
+.desktop-today .replay-sky:hover svg { rotate: 16deg; }
+.desktop-today .today-grid.focused { gap: 16px; }
+.desktop-today .today-grid .left-col { display: block; }
+.desktop-today .focused .deck .hero {
+  min-height: clamp(346px, 46vh, 482px);
+  background: var(--hill-paper);
+  border-radius: var(--r);
+}
+.desktop-today .hero .time-landscape { z-index: -2; }
+.desktop-today .deck .hero::before {
+  background: linear-gradient(90deg, color-mix(in srgb,var(--hill-paper) 68%, transparent) 0%,
+    color-mix(in srgb,var(--hill-paper) 46%, transparent) 44%, transparent 73%);
+}
+.desktop-today[data-scene='dusk'] .deck .hero::before {
+  background: linear-gradient(90deg, #251f3ee0, #362541b8 40%, transparent 76%);
+}
+.desktop-today .focused .deck .hero-content {
+  width: min(68%, 784px);
+  padding: clamp(32px, 3.7vw, 52px) clamp(24px, 4vw, 58px);
+  justify-content: center;
+  align-items: flex-start;
+}
+.desktop-today .deck .hero .kicker { color: var(--hill-accent); }
+.desktop-today .deck .hero .slim { background: currentColor; opacity: .55; }
+.desktop-today .focused .deck .hero h2 {
+  font-size: clamp(26px, 2.8vw, 39px);
+  line-height: 1.47;
+  max-width: 100%;
+  margin: 18px 0 10px;
+  color: var(--hill-ink);
+}
+.desktop-today .focused .deck .hero h2:not(.paper-title) { max-width: 16em; }
+.desktop-today .hero h2 button .phrase { display: block; }
+.desktop-today .focused .deck .hero h2.paper-title { font-size: clamp(22px, 2.2vw, 32px); }
+.desktop-today .hero h2 button, .desktop-today .hero .hero-content p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.desktop-today .focused .deck .hero p {
+  color: var(--hill-body);
+  font-size: clamp(15px, 1.35vw, 17px);
+  line-height: 1.85;
+  max-width: min(100%, 580px);
+  -webkit-line-clamp: 2;
+}
+.desktop-today .hero .hero-actions { margin-top: 0; padding-top: clamp(23px, 3vh, 38px); }
+.desktop-today .deck .hero .hero-chat, .desktop-today .deck .hero .bookmark {
+  background: var(--hill-glass);
+  color: var(--hill-accent);
+  border: 1px solid var(--hill-line);
+}
+.desktop-today .hero .hero-chat:hover, .desktop-today .hero .bookmark:hover { filter: brightness(1.1); }
+.desktop-today .hero .hero-actions .solid { background: var(--hill-accent); color: var(--hill-paper); }
+.desktop-today .hero .hero-actions .solid:hover { filter: brightness(1.1); }
+.desktop-today .hero .bookmark.chosen svg { color: var(--hill-accent); }
+.desktop-today .deck .hero .hero-index { background: #0b242cc2; bottom: 22px; right: 24px; }
+.desktop-today .left-col .brief-bar {
+  padding: 15px 4px 13px;
+  margin: 15px 0 0;
+  box-shadow: none; background: transparent; border: none;
+  border-bottom: 1px solid var(--rule); border-radius: 0;
+}
+.desktop-today .brief-focus { font-size: 15px; color: var(--ink); }
+.desktop-today .brief-chip { background: var(--tint); }
+.desktop-today .brief-chip:hover { background: var(--tint-deep); }
+.desktop-today .left-col .deck-links { gap: 5px 20px; padding: 10px 4px 0; }
+.desktop-today .deck-links .daily-toggle { color: var(--teal); font-weight: 550; }
+.desktop-today .daily-toggle[aria-expanded="true"] .lucide-chevron-down { rotate: 180deg; }
+.desktop-today .daily { scroll-margin-bottom: 30px; }
+.desktop-today .daily .writer textarea { height: 102px; }
+.desktop-today .daily footer { justify-content: flex-end; gap: 25px; }
+.desktop-today .daily footer > :first-child { margin-right: auto; }
+@media (max-height: 730px) {
+  .desktop-today .focused .deck .hero { min-height: 300px; }
+  .desktop-today .focused .deck .hero-content { padding-block: 26px; }
+  .desktop-today .focused .deck .hero h2 { margin: 12px 0 8px; font-size: clamp(23px, 2.48vw, 34px); }
+  .desktop-today .left-col .brief-bar { margin-top: 10px; padding-block: 10px; }
+}
+@media (max-width: 900px) {
+  .desktop-today .focused .deck .hero-content { width: 72%; padding: 26px; }
+  .desktop-today .focused .deck .hero h2 { font-size: 25px; }
+  .desktop-today .focused .deck .hero h2.paper-title { font-size: 22px; }
+  .desktop-today .deck .hero .hero-index { right: 16px; bottom: 16px; }
+  .desktop-today .deck .hero::before { background: linear-gradient(90deg, var(--hill-paper), color-mix(in srgb, var(--hill-paper) 75%, transparent) 49%, transparent 85%); }
+  .desktop-today .left-col .brief-bar { gap: 10px; }
+  .desktop-today .brief-chip { padding: 5px 9px; }
+}
+@media (max-width: 760px) {
+  .desktop-today .left-col { order: 1; }
+  .desktop-today .today-grid.focused .deck .hero { min-height: 315px; }
+  .desktop-today .focused .deck .hero-content { padding: 22px 18px 67px 22px; width: 82%; }
+  .desktop-today .deck .hero .hero-actions { gap: 8px; }
+  .desktop-today .deck .hero .hero-index { bottom: 12px; right: 14px; }
+  .desktop-today .deck .hero .hero-chat { padding: 0 12px; height: 40px; gap: 5px; }
+  .desktop-today .focused .deck .hero h2 { font-size: 23px; }
+  .desktop-today .left-col .brief-bar { flex-wrap: wrap; }
+  .desktop-today .left-col .brief-focus { min-width: 125px; }
+}
+@media (max-width: 540px) {
+  .desktop-today .focused .deck .hero-content { width: 100%; }
+  .desktop-today .deck .hero::before {
+    background: linear-gradient(160deg,var(--hill-paper),color-mix(in srgb, var(--hill-paper) 72%, transparent) 56%,transparent 90%);
+  }
+  .desktop-today .daily footer { gap: 7px; }
+  .desktop-today .replay-sky svg { display: block; width: 21px; height: 21px; }
+}

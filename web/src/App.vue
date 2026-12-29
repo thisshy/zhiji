@@ -49,6 +49,8 @@ import { phone, handleBack, prepareLink, link as androidLink } from './phone'
 import DevicePicker from './DevicePicker.vue'
 import MobileClient from './MobileClient.vue'
 import Arrival from './Arrival.vue'
+import DesktopOpening from './DesktopOpening.vue'
+import { timeOfDay } from './home'
 import StatusIsland from './StatusIsland.vue'
 import { levels, level, motion, setMotion, burst } from './motion'
 import ModelPicker from './ModelPicker.vue'
@@ -59,7 +61,7 @@ import Sources from './Sources.vue'
 import Today from './Today.vue'
 import ResearchDesk from './ResearchDesk.vue'
 import DailyBrief from './DailyBrief.vue'
-import { desk, show as showDesk } from './research'
+import { dayKey, desk, show as showDesk } from './research'
 import Talk from './Talk.vue'
 import TemporaryTalk from './TemporaryTalk.vue'
 import TalkHistory from './TalkHistory.vue'
@@ -144,6 +146,18 @@ const s = ref<View>(),
   selected = ref(''),
   actualDay = ref(''),
   now = ref(new Date())
+const openingKey = 'zhiji.openedOn'
+function firstOpen() {
+  if (phone || !['localhost', '127.0.0.1'].includes(location.hostname) ||
+      location.hash === '#link' || level.value !== 'full' || document.hidden) return false
+  try { return localStorage.getItem(openingKey) !== dayKey(now.value) }
+  catch { return true }
+}
+const opening = ref(firstOpen())
+function finishOpening() {
+  opening.value = false
+  try { localStorage.setItem(openingKey, dayKey(now.value)) } catch { /* Storage can be disabled. */ }
+}
 const primaryNav = computed(() => nav.filter(n => !s.value?.mobile || n.id !== 'research'))
 const error = ref(''),
   toast = ref('')
@@ -522,6 +536,7 @@ async function refresh(poll = false) {
     if (v.unchanged) return
     if (phone && (!v.mobile || v.device !== phone.id)) throw new AccessDenied()
     s.value = v
+    if (v.mobile) opening.value = false
     if (v.paused && !old?.paused) {
       picks.value = []
       reassignment.value = ''
@@ -577,6 +592,7 @@ async function refresh(poll = false) {
     }
   } catch (e) {
     if (n !== refreshSeq) return
+    opening.value = false
     if (e instanceof AccessDenied) {
       denyAccess()
     } else if (e instanceof VpnRequired) error.value = e.message
@@ -724,11 +740,15 @@ function refreshLoop() {
 }
 watch(() => Object.keys(s.value?.running || {}).length, refreshLoop)
 function regain() {
-  if (!document.hidden) refresh(true)
+  if (!document.hidden) {
+    now.value = new Date()
+    refresh(true)
+  }
 }
 function offline() { error.value = '当前网络已断开，联网后会自动重试。' }
 function openPhoneLink() {
   if (location.hash !== '#link' || !s.value || s.value.mobile) return
+  opening.value = false
   history.replaceState(null, '', location.pathname)
   target.value = undefined
   finder.value = false
@@ -777,7 +797,10 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <Arrival v-if="!s" :busy="busy" :error="error" @retry="refresh()" />
+  <DesktopOpening v-if="opening && !error" :scene="timeOfDay(now.getHours())" :ready="!!s" @finish="finishOpening" />
+  <template v-if="!s">
+    <Arrival v-if="!opening || error" :busy="busy" :error="error" @retry="refresh()" />
+  </template>
   <template v-else>
     <header class="top">
       <div class="frame bar">
@@ -832,7 +855,8 @@ onUnmounted(() => {
         v-if="page === 'today'"
         :state="s"
         :date="actualDay"
-        :hour="now.getHours()"
+        :now="now"
+        @replay="opening = true"
         :analyzing="analyzing"
         :busy="busy"
         @date="actualDay = $event"
@@ -842,6 +866,7 @@ onUnmounted(() => {
         @letter="letter"
         @analyze="s.analysisOptions.access.history ? open('confirm') : open('settings', '记忆与权限')"
         @question="open('question', $event.id)"
+        @jump="jump"
         @open="record"
         @star="star"
         @talk="discuss"

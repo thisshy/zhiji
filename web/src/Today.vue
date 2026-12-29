@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { useDeck } from './deck'
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, nextTick } from 'vue'
 import {
   ArrowRight,
   CalendarDays,
   Bookmark,
   BookOpen,
+  ChevronDown,
+  Mail,
   ChevronLeft,
   ChevronRight,
   CircleHelp,
@@ -23,13 +25,20 @@ import {
   BookMarked,
   History,
 } from 'lucide-vue-next'
-import { label, frequency, type View, type Item, type Question, type Insight } from './model'
+import { label, frequency, type View, type Item, type Question, type Insight, type Ref as Source } from './model'
 import { answerText, discard, editAnswer, hasDraft } from './drafts'
 import Landscape from './Landscape.vue'
+import HomeStory from './HomeStory.vue'
+import TimeLandscape from './TimeLandscape.vue'
+import { homeCards, timeOfDay, titleParts, type HomeCard } from './home'
+import { reading } from './research'
+import { level } from './motion'
 import Mailbox from './Mailbox.vue'
 
-const props = defineProps<{ state: View; date: string; busy: boolean; analyzing: boolean; hour: number }>()
+const props = defineProps<{ state: View; date: string; busy: boolean; analyzing: boolean; now: Date }>()
 const emit = defineEmits<{
+  jump: [ref: Source]
+  replay: []
   date: [value: string]
   calendar: []
   all: []
@@ -48,13 +57,25 @@ const dayIndex = computed(() => props.state.days.findIndex((d) => d.date === pro
 const day = computed(() => props.state.days[dayIndex.value])
 const articles = computed(() => props.state.insights.filter((i) => day.value?.keys.includes(i.id)))
 const active = ref(0)
-const hero = computed(() => articles.value[active.value] || articles.value[0])
-const titleParts = computed(() => {
-  const t = hero.value?.title || ''
-  const cut = t.search(/[，。？！、：]/u) + 1
-  return cut >= 4 && t.length - cut >= 4 ? [t.slice(0, cut), t.slice(cut)] : [t]
-})
+const current = computed(() => props.date === props.state.today)
+const desktop = computed(() => current.value && !props.state.mobile)
+const hour = computed(() => props.now.getHours())
+const scene = computed(() => timeOfDay(hour.value))
 const question = computed(() => props.state.questions.find((i) => day.value?.keys.includes(i.id)))
+const cards = computed<HomeCard[]>(() => desktop.value
+  ? homeCards(props.state, articles.value, question.value, reading.value, props.now.getTime() / 1000)
+  : articles.value.map(item => ({ kind: 'insight', item })))
+const story = computed(() => cards.value[active.value] || cards.value[0])
+const hero = computed(() => story.value?.kind === 'insight' ? story.value.item : undefined)
+const expanded = ref(false)
+const daily = ref<HTMLElement>()
+async function showQuestion() {
+  expanded.value = true
+  await nextTick()
+  daily.value?.scrollIntoView({ behavior: level.value === 'full' ? 'smooth' : 'instant', block: 'nearest' })
+  daily.value?.querySelector('textarea')?.focus({ preventScroll: true })
+}
+const phrases = computed(() => titleParts(hero.value?.title || ''))
 const recentTalk = computed(
   () =>
     [...props.state.insights, ...props.state.questions]
@@ -68,13 +89,12 @@ const dateText = computed(() => label(props.date || props.state.today, true))
 const weekday = computed(
   () => '星期' + '日一二三四五六'[new Date((props.date || props.state.today) + 'T12:00').getDay()],
 )
-const current = computed(() => props.date === props.state.today)
 const greeting = computed(() => {
-  const h = props.hour
+  const h = hour.value
   return h < 5 ? '夜深了' : h < 11 ? '早上好' : h < 14 ? '中午好' : h < 18 ? '下午好' : '晚上好'
 })
 const sky = computed(() =>
-  props.hour < 5 || props.hour >= 19 ? Moon : props.hour < 10 ? Sunrise : props.hour >= 17 ? Sunset : Sun,
+  ({ dawn: Sunrise, day: Sun, dusk: Sunset, night: Moon })[scene.value],
 )
 const editing = ref(false),
   hint = ref(false)
@@ -104,20 +124,28 @@ watch(
   () => {
     editing.value = false
     hint.value = false
+    expanded.value = false
   },
 )
+watch(cards, (next, old) => {
+  if (!active.value) return
+  const id = old[active.value]?.item.id
+  active.value = Math.max(0, next.findIndex(c => c.item.id === id))
+})
 const { card, rotate, swipe } = useDeck(
-  computed(() => articles.value.length),
+  computed(() => cards.value.length),
   active,
 )
 </script>
 <template>
-  <div class="page home">
+  <div class="page home" :class="{ 'desktop-today': desktop }" :data-scene="desktop ? scene : undefined">
     <div class="page-head">
       <div class="salute">
         <h1 class="greet">
           {{ current ? greeting + '，' + state.prefs.name : '回看那一天' }}
-          <component :is="current ? sky : History" aria-hidden="true" :size="26" :stroke-width="1.65" />
+          <button v-if="desktop && level === 'full'" class="replay-sky" aria-label="重播开场" title="重播开场"
+            @click="emit('replay')"><component :is="sky" aria-hidden="true" :size="26" :stroke-width="1.65" /></button>
+          <component v-else :is="current ? sky : History" aria-hidden="true" :size="26" :stroke-width="1.65" />
         </h1>
         <p>{{ dateText }}<span class="sep">·</span>{{ weekday }}</p>
       </div>
@@ -160,12 +188,11 @@ const { card, rotate, swipe } = useDeck(
     >
       <CircleHelp />{{ state.lastAnalysis.message }}
     </div>
-    <slot v-if="current" name="brief" />
-    <Mailbox v-if="current && unread.length" home :letters="unread"
+    <Mailbox v-if="current && !desktop && unread.length" home :letters="unread"
       :enabled="state.analysisOptions.letters" @read="emit('letter', $event)" />
-    <div class="today-grid" :class="{ focused: quietSide }">
+    <div class="today-grid" :class="{ focused: desktop || quietSide }">
       <div class="left-col">
-        <div class="deck" :class="{ stacked: articles.length > 1, deep: articles.length > 2 }" v-fold="date">
+        <div class="deck" :class="{ stacked: cards.length > 1, deep: cards.length > 2 }" v-fold="date">
           <article
             class="hero"
             ref="card"
@@ -173,8 +200,11 @@ const { card, rotate, swipe } = useDeck(
             :class="{ 'glow-frame': analyzing }"
             :aria-busy="analyzing"
           >
-            <Landscape />
-            <div class="sky-light" aria-hidden="true"><i /><i /><i /></div>
+            <TimeLandscape v-if="desktop" :scene="scene" />
+            <template v-else>
+              <Landscape />
+              <div class="sky-light" aria-hidden="true"><i /><i /><i /></div>
+            </template>
             <div v-if="hero" class="hero-content" aria-live="polite">
               <div class="row kicker">
                 <Sparkles :size="17" />{{ current ? '今天想聊的' : '那天聊到的' }}<span class="slim"></span
@@ -182,7 +212,7 @@ const { card, rotate, swipe } = useDeck(
               </div>
               <h2>
                 <button @click="emit('open', hero)">
-                  <span v-for="(part, i) in titleParts" :key="i" :class="{ phrase: titleParts.length > 1 }">{{
+                  <span v-for="(part, i) in phrases" :key="i" :class="{ phrase: phrases.length > 1 }">{{
                     part
                   }}</span>
                 </button>
@@ -206,6 +236,9 @@ const { card, rotate, swipe } = useDeck(
                 </button>
               </div>
             </div>
+            <HomeStory v-else-if="story && story.kind !== 'insight'" :card="story" :paused="state.paused"
+              @talk="emit('talk', $event)" @letter="emit('letter', $event)" @jump="emit('jump', $event)"
+              @open="emit('open', $event)" @question="emit('question', $event)" @answer="showQuestion" />
             <div v-else class="hero-content">
               <div class="row kicker">
                 <Sparkles :size="17" /> {{ current ? '今天想聊的' : '那天聊到的' }}
@@ -232,29 +265,41 @@ const { card, rotate, swipe } = useDeck(
                 <button v-if="state.days.length" class="text-link" @click="emit('all')">往期洞察</button>
               </div>
             </div>
-            <div v-if="articles.length > 1" class="hero-index row">
-              <button aria-label="上一条洞察" @click="rotate(-1)"><ChevronLeft :size="16" /></button>
+            <div v-if="cards.length > 1" class="hero-index row">
+              <button :aria-label="desktop ? '上一张' : '上一条洞察'" @click="rotate(-1)"><ChevronLeft :size="16" /></button>
               <span
                 ><b :key="active">{{ active + 1 }}</b
-                ><i>/</i>{{ articles.length }}</span
+                ><i>/</i>{{ cards.length }}</span
               >
-              <button aria-label="下一条洞察" @click="rotate(1)"><ChevronRight :size="16" /></button>
+              <button :aria-label="desktop ? '下一张' : '下一条洞察'" @click="rotate(1)"><ChevronRight :size="16" /></button>
             </div>
           </article>
         </div>
-        <div v-if="day" class="row wrap deck-links">
-          <button class="sources-note" @click="emit('sources')">
+        <slot v-if="desktop" name="brief" />
+        <div v-if="day || desktop" class="row wrap deck-links">
+          <button v-if="desktop && question" class="sources-note daily-toggle" :aria-expanded="expanded"
+            @click="expanded ? expanded = false : showQuestion()">
+            <Feather :size="16" />{{ expanded ? '收起提问' : unsent ? '继续写回答' : question.answer?.skip ? '已跳过的提问' :
+              question.answer ? '今天的回答' : '今日一问' }}<ChevronDown :size="14" />
+          </button>
+          <button v-if="desktop && unread.length && story?.kind !== 'letter' && state.analysisOptions.letters"
+            class="sources-note" @click="emit('letter', unread[0].id)"><Mail :size="16" />新来信</button>
+          <button v-if="desktop && !day && story && !state.paused" class="sources-note" :disabled="analyzing" @click="emit('analyze')">
+            <Sparkles :size="15" />{{ analyzing ? '正在分析' : state.analysisOptions.access.history ? '生成今日洞察' : '设置历史取材' }}
+          </button>
+          <button v-if="day" class="sources-note" @click="emit('sources')">
             <NotebookText :size="15" />{{ day.sampleCount }} 条素材
           </button>
           <button v-if="current && state.analysisOptions.access.ownMemory && pending.length" class="sources-note"
             @click="emit('memory')"><BookMarked :size="15" />{{ pending.length }} 条记忆待确认</button>
-          <button v-if="articles.length > 1" class="sources-note push" @click="emit('all')">
+          <button v-if="desktop ? state.insights.length : articles.length > 1" class="sources-note push" @click="emit('all')">
             全部洞察 <ArrowRight :size="14" />
           </button>
         </div>
       </div>
-      <aside v-if="!quietSide">
+      <aside v-if="desktop ? expanded && question : !quietSide">
         <article
+          ref="daily"
           class="panel daily"
           v-fold="question?.id"
           :class="{ 'glow-frame': state.running.talk && state.talkStatus.id === question?.id }"
@@ -348,6 +393,7 @@ const { card, rotate, swipe } = useDeck(
   </div>
 </template>
 
+<style src="./desktop-today.css"></style>
 <style scoped>
 .deck-links { padding: 12px 2px 0; gap: 4px 16px; }
 .deck-links .sources-note { min-height: 32px; }
@@ -361,29 +407,6 @@ const { card, rotate, swipe } = useDeck(
   .focused .hero-content { padding: clamp(30px, 4vw, 56px); width: min(72%, 730px); }
   .focused .hero h2 { font-size: clamp(26px, 3vw, 38px); }
   .focused .hero p { font-size: 17px; line-height: 2; }
-}
-.hero-chat {
-  background: #fffaf0cc;
-  color: #175343;
-  font-size: 14px;
-  height: 42px;
-  border: 1px solid #ffffff94;
-  padding: 0 16px;
-  border-radius: 12px;
-  font-weight: 550;
-  gap: 7px;
-  white-space: nowrap;
-}
-.hero-chat:hover {
-  background: #fffefa;
-}
-[data-theme='dark'] .hero-chat {
-  background: #193546d9;
-  color: var(--teal);
-  border-color: #74a3a84d;
-}
-[data-theme='dark'] .hero-chat:hover {
-  background: #23485a;
 }
 .last-word {
   width: 100%;

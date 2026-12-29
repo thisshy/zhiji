@@ -13,9 +13,9 @@
 </p>
 
 <p align="center">
-  <a href="docs/media/day-night.gif"><img src="docs/media/day-night.gif" width="100%" alt="知己桌面首页。点击右上角的日月按钮，天文台与湖面倒影从银河夜色切换到晨光，再回到夜间。" /></a>
+  <a href="docs/media/day-night.gif"><img src="docs/media/day-night.gif" width="100%" alt="知己桌面开场。图标里的金点升起，山湖收进首页。天文台从晨雾、晴空、晚霞变为星夜。" /></a>
   <br />
-  <sub>知己 3.1 · Windows 桌面与手机网页<br />动图使用演示数据，部分界面录自早期版本。点击可放大。</sub>
+  <sub>知己 3.6 · Windows 桌面<br />点问候旁的日月图标可重播开场。上图用演示数据展示一天里的四种景色，下方部分动图录自早期版本。</sub>
 </p>
 
 ## 先把星图印出来吧

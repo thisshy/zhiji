@@ -122,6 +122,29 @@ article,
   background: #fffff6;
   color: #0e5945;
 }
+.hero-chat {
+  background: #fffaf0cc;
+  color: #175343;
+  font-size: 14px;
+  height: 42px;
+  border: 1px solid #ffffff94;
+  padding: 0 16px;
+  border-radius: 12px;
+  font-weight: 550;
+  gap: 7px;
+  white-space: nowrap;
+}
+.hero-chat:hover {
+  background: #fffefa;
+}
+[data-theme='dark'] .hero-chat {
+  background: #193546d9;
+  color: var(--teal);
+  border-color: #74a3a84d;
+}
+[data-theme='dark'] .hero-chat:hover {
+  background: #23485a;
+}
 .hero-index {
   position: absolute;
   bottom: 22px;

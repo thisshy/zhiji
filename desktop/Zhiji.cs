@@ -279,9 +279,9 @@ namespace Zhiji
 
         private void PaintMark(object sender, PaintEventArgs e)
         {
-            int size = (int)Math.Round(62 * e.Graphics.DpiX / 96.0);
+            int size = (int)Math.Round(68 * e.Graphics.DpiX / 96.0);
             var box = new Rectangle((notice.ClientSize.Width - size) / 2,
-                notice.ClientSize.Height / 2 - size - size / 2, size, size);
+                notice.ClientSize.Height / 2 - size / 2 - (retry.Visible ? size : 0), size, size);
             e.Graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
             e.Graphics.DrawImage(mark, box);
         }
@@ -356,6 +356,8 @@ namespace Zhiji
         {
             loaded = false;
             retry.Visible = false;
+            // Align the native mark with the first frame in WebView2.
+            notice.Padding = new Padding(0, (int)(116 * DeviceDpi / 96.0), 0, 0);
             notice.Text = "正在打开知己…";
             if (view != null) view.Dispose();
             try
@@ -417,6 +419,7 @@ namespace Zhiji
         {
             if (IsDisposed || Disposing) return;
             loaded = false;
+            notice.Padding = Padding.Empty;
             notice.Text = reason;
             notice.BringToFront();
             retry.Location = new Point((ClientSize.Width - retry.Width) / 2, ClientSize.Height / 2 + 54);

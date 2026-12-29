@@ -47,7 +47,7 @@ onBeforeUnmount(() => host?.removeEventListener('message', response))
         <select v-model.number="settings.paperCount" aria-label="推荐篇数"><option v-for="n in 5" :key="n" :value="n">{{ n }} 篇</option></select></label>
       <label class="setting"><span><strong>科研周报</strong><small>每周一 09:00 整理上周进展，错过会补做。仅保存在知己。</small></span>
         <input class="switch" type="checkbox" v-model="settings.autoWeekly" /></label>
-      <label class="setting"><span><strong>待办提醒</strong><small>按每条待办的提醒时间，由本机知己后台通知你。</small></span>
+      <label class="setting"><span><strong>待办提醒</strong><small>按每条待办的提醒时间，在{{ state.deviceName }}上弹出通知。</small></span>
         <input class="switch" type="checkbox" v-model="settings.reminders" /></label>
     </fieldset>
     <small>项目和论文助读使用每日分析模型，周报使用回顾模型。论文源只收到公开分类请求或你手动输入的论文编号。</small>

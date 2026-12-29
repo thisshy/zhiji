@@ -49,6 +49,7 @@ public final class MainActivity extends Activity {
     private String device;
     private String origin;
     private String report;
+    private boolean opened;
     private FrameLayout frame;
     private WebView page;
     private Tailnet tunnel;
@@ -150,7 +151,9 @@ public final class MainActivity extends Activity {
         page.setWebViewClient(new Client(origin, tunnel));
         boolean dual = !Computers.DESKTOP.isEmpty() && !Computers.LAPTOP.isEmpty();
         page.loadUrl(origin + "/?device=" + device + (dual ? "&dual=1" : "")
+            + (opened ? "&switched=1" : "")
             + (Computers.EMULATOR ? "" : independent ? "&link=app" : "&link=system"));
+        opened = true;
     }
 
     private boolean vpnAvailable() {
@@ -279,8 +282,20 @@ public final class MainActivity extends Activity {
             } else if (target.equals("zhiji://tailscale")) {
                 showVpn();
             } else if (target.startsWith(base + "/api/export/")) {
-                String period = target.substring((base + "/api/export/").length());
-                if (period.matches("[0-9]{4}(-[0-9]{2})?")) saveReport(period);
+                String period = req.getUrl().getEncodedPath().substring("/api/export/".length());
+                if (period.matches("[0-9]{4}(-[0-9]{2})?")) {
+                    saveReport(period, "知己-" + period + ".html");
+                } else if (period.matches("weekly/[0-9a-f]{32}")) {
+                    String start = req.getUrl().getQueryParameter("start");
+                    if (start != null && start.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}"))
+                        saveReport(period, "科研周报-" + start + ".md");
+                }
+            } else if (isPaper(req.getUrl())) {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, req.getUrl()).addCategory(Intent.CATEGORY_BROWSABLE));
+                } catch (android.content.ActivityNotFoundException e) {
+                    toast("没有可用的浏览器，请复制论文链接");
+                }
             }
             return true;
         }
@@ -294,11 +309,18 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void saveReport(String period) {
+    private static boolean isPaper(Uri uri) {
+        String authority = uri.getEncodedAuthority();
+        return "https".equals(uri.getScheme()) && ("arxiv.org".equals(authority)
+            || "inspirehep.net".equals(authority) || "doi.org".equals(authority));
+    }
+
+    private void saveReport(String period, String filename) {
         if (tunnel == null && !vpnAvailable()) { toast("请先连接 Tailscale"); return; }
         report = period;
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-            .setType("text/html").putExtra(Intent.EXTRA_TITLE, "知己-" + period + ".html");
+            .setType(period.startsWith("weekly/") ? "text/markdown" : "text/html")
+            .putExtra(Intent.EXTRA_TITLE, filename);
         try {
             startActivityForResult(intent, SAVE_REPORT);
         } catch (android.content.ActivityNotFoundException e) {
@@ -321,6 +343,8 @@ public final class MainActivity extends Activity {
 
     private void export(String address, Uri destination, Tailnet connection) {
         HttpURLConnection conn = null;
+        boolean weekly = address.contains("/api/export/weekly/");
+        String label = weekly ? "周报" : "回顾";
         try {
             URL url = new URL(address);
             InputStream stream;
@@ -335,7 +359,7 @@ public final class MainActivity extends Activity {
                 conn.setUseCaches(false);
                 conn.setRequestProperty("X-Zhiji", "1");
                 if (conn.getResponseCode() != 200 || conn.getContentType() == null
-                        || !conn.getContentType().startsWith("text/html")) throw new IOException();
+                        || !conn.getContentType().startsWith(weekly ? "text/markdown" : "text/html")) throw new IOException();
                 stream = conn.getInputStream();
             }
             try (InputStream in = stream;
@@ -345,9 +369,9 @@ public final class MainActivity extends Activity {
                 int count;
                 while ((count = in.read(chunk)) != -1) out.write(chunk, 0, count);
             }
-            toast("回顾已保存");
+            toast(label + "已保存");
         } catch (IOException | SecurityException e) {
-            toast("回顾保存失败，请检查连接后重试");
+            toast(label + "保存失败，请检查连接后重试");
         } finally {
             if (conn != null) conn.disconnect();
         }

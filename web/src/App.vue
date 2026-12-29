@@ -49,7 +49,7 @@ import { phone, handleBack, prepareLink, link as androidLink } from './phone'
 import DevicePicker from './DevicePicker.vue'
 import MobileClient from './MobileClient.vue'
 import Arrival from './Arrival.vue'
-import DesktopOpening from './DesktopOpening.vue'
+import SkyOpening from './SkyOpening.vue'
 import { timeOfDay } from './home'
 import StatusIsland from './StatusIsland.vue'
 import { levels, level, motion, setMotion, burst } from './motion'
@@ -61,7 +61,7 @@ import Sources from './Sources.vue'
 import Today from './Today.vue'
 import ResearchDesk from './ResearchDesk.vue'
 import DailyBrief from './DailyBrief.vue'
-import { dayKey, desk, show as showDesk } from './research'
+import { clearDesk, dayKey, desk, show as showDesk } from './research'
 import Talk from './Talk.vue'
 import TemporaryTalk from './TemporaryTalk.vue'
 import TalkHistory from './TalkHistory.vue'
@@ -148,17 +148,19 @@ const s = ref<View>(),
   now = ref(new Date())
 const openingKey = 'zhiji.openedOn'
 function firstOpen() {
-  if (phone || !['localhost', '127.0.0.1'].includes(location.hostname) ||
+  if ((!phone && !['localhost', '127.0.0.1'].includes(location.hostname)) ||
       location.hash === '#link' || level.value !== 'full' || document.hidden) return false
   try { return localStorage.getItem(openingKey) !== dayKey(now.value) }
   catch { return true }
 }
-const opening = ref(firstOpen())
+// Wait for the selected computer before covering Android's connection / login screen.
+const opening = ref(!phone && firstOpen())
 function finishOpening() {
   opening.value = false
   try { localStorage.setItem(openingKey, dayKey(now.value)) } catch { /* Storage can be disabled. */ }
 }
-const primaryNav = computed(() => nav.filter(n => !s.value?.mobile || n.id !== 'research'))
+const hasResearch = computed(() => !s.value?.mobile || !!s.value.researchAvailable)
+const primaryNav = computed(() => nav.filter(n => hasResearch.value || n.id !== 'research'))
 const error = ref(''),
   toast = ref('')
 const feedbackText = ref(''),
@@ -430,6 +432,7 @@ function denyAccess() {
   modelsLoading.value = false
   query.value = find.value = initialSearch.value = feedbackText.value = ''
   clearDrafts()
+  clearDesk()
   close()
   goto('today')
 }
@@ -438,7 +441,7 @@ const activity = computed(() => {
   if (s.value?.running.talk) return '知己正在回复'
   if (analyzing.value) return s.value?.lastAnalysis.period ? '正在写回顾' : '正在整理今天的洞察'
   if (s.value?.running.refresh) return '正在读取本机对话'
-  if (!s.value?.mobile && s.value?.running.research && page.value !== 'research') return '正在整理科研资料'
+  if (hasResearch.value && s.value?.running.research && page.value !== 'research') return '正在整理科研资料'
   return ''
 })
 function notify(v: string, problem = false) {
@@ -536,7 +539,11 @@ async function refresh(poll = false) {
     if (v.unchanged) return
     if (phone && (!v.mobile || v.device !== phone.id)) throw new AccessDenied()
     s.value = v
-    if (v.mobile) opening.value = false
+    if (phone && !old) opening.value = !phone.switched && firstOpen()
+    if (!hasResearch.value) {
+      clearDesk()
+      if (page.value === 'research') goto('today')
+    }
     if (v.paused && !old?.paused) {
       picks.value = []
       reassignment.value = ''
@@ -755,7 +762,10 @@ function openPhoneLink() {
   open('link')
 }
 function phoneBack(event: Event) {
-  if (handleBack()) event.preventDefault()
+  if (opening.value) {
+    finishOpening()
+    event.preventDefault()
+  } else if (handleBack()) event.preventDefault()
   else if (page.value !== 'today' || actualDay.value !== s.value?.today) {
     if (s.value) {
       showDay(s.value.today)
@@ -797,7 +807,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <DesktopOpening v-if="opening && !error" :scene="timeOfDay(now.getHours())" :ready="!!s" @finish="finishOpening" />
+  <SkyOpening v-if="opening && !error" :scene="timeOfDay(now.getHours())" :ready="!!s" @finish="finishOpening" />
   <template v-if="!s">
     <Arrival v-if="!opening || error" :busy="busy" :error="error" @retry="refresh()" />
   </template>
@@ -809,7 +819,7 @@ onUnmounted(() => {
           <DevicePicker :offline="!!error" />
         </div>
         <button v-else class="brand" @click="showDay(s.today)"><ZhiMark /><b>知己</b></button>
-        <nav v-liquid aria-label="主导航" :class="{ expanded: !s.mobile }">
+        <nav v-liquid aria-label="主导航" :class="{ expanded: hasResearch }">
           <button
             v-for="n in primaryNav"
             :key="n.id"
@@ -874,14 +884,14 @@ onUnmounted(() => {
         @respond="respond"
         @sources="open('sources')"
       >
-        <template v-if="!s.mobile" #capture>
-          <button class="solid desk-quick" @click="showDesk('quick')"><Plus :size="17" />随手记</button>
+        <template v-if="hasResearch" #capture>
+          <button class="solid desk-quick" :disabled="!desk.data" @click="showDesk('quick')"><Plus :size="17" />随手记</button>
         </template>
-        <template v-if="!s.mobile" #brief>
+        <template v-if="hasResearch" #brief>
           <DailyBrief :state="s" @go="desk.tab = $event; goto('research')" />
         </template>
       </Today>
-      <ResearchDesk v-if="!s.mobile" :state="s" :active="page === 'research'" @jump="jump"
+      <ResearchDesk v-if="hasResearch" :state="s" :active="page === 'research'" @jump="jump"
         @notify="notify" @refresh="refresh()" @go="goto('research')" />
 
       <div v-if="page === 'insights'" class="page insights">
@@ -1101,7 +1111,7 @@ onUnmounted(() => {
           </div>
           <div class="panel tools">
             <h2>分析与数据</h2>
-            <button v-if="!s.mobile" class="setting" @click="showDesk('settings')">
+            <button v-if="hasResearch" class="setting" :disabled="!desk.data" @click="showDesk('settings')">
               <Telescope /><span><strong>科研与待办</strong><small>自动整理、论文推荐、周报和提醒</small></span><ChevronRight />
             </button>
             <button v-if="!s.mobile && !s.paused" class="setting" @click="open('codex')">

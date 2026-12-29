@@ -224,6 +224,7 @@ def create_app(worker, *, mobile=False):
         if data is None:
             return {"unchanged": True}
         data["mobile"] = mobile
+        data["researchAvailable"] = True
         data["version"] = __version__
         data["mobileReady"] = getattr(worker, "mobile_ready", False)
         data["peerUrl"] = worker.cfg.get("peer_url", "")
@@ -564,9 +565,26 @@ def create_app(worker, *, mobile=False):
                 headers={"Content-Disposition": f'attachment; filename="Zhiji-{period}.html"'},
             )
 
-    if not mobile:
-        from .research_api import routes
-        app.include_router(routes(worker))
+    @app.get("/api/export/weekly/{key}")
+    def export_weekly(key: str):
+        with connect(root) as db:
+            row = get(db, "feedback:desk:" + key) if re.fullmatch(r"[0-9a-f]{32}", key) else None
+            if not row or row.get("kind") != "weekly" or not visible(row, owned(db)):
+                raise HTTPException(404, "没有找到这份科研周报")
+        start, end = row["start"], row["end"]
+        dates = "" if start in row["title"] else f"{start} — {end}\n\n"
+        body = row["body"]
+        headings = r"(?m)^(本周进展|问题与待核对|下周计划)$"
+        if re.search(headings, body):
+            body = re.sub(r"(?m)^• ", "- ", re.sub(headings, r"## \1", body))
+        filename = quote(f"科研周报-{start}.md")
+        return Response(
+            f"# {row['title']}\n\n{dates}{body}\n", media_type="text/markdown",
+            headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"},
+        )
+
+    from .research_api import routes
+    app.include_router(routes(worker, mobile=mobile))
     if dist.exists():
         app.mount("/", StaticFiles(directory=str(dist), html=True), name="app")
     return app

@@ -28,6 +28,7 @@
 .desk-head { display:flex; gap:16px; align-items:center; justify-content:space-between; border-bottom:1px solid var(--rule); padding-bottom:14px; }
 .desk-head .tabs { margin-bottom:0; }
 .desk-head .tabs button { display:flex; align-items:center; }
+.desk-head .short-name { display:none; }
 .desk-head .search { width:230px; }
 .desk-head .search input:not([type=checkbox]) { font-size:14px; }
 .desk-filter { margin:18px 0 12px; gap:10px; }
@@ -127,4 +128,28 @@
  .desk-pair { grid-template-columns:minmax(0,1fr); }
  .desk-form .setting { flex-direction:row; }
  .desk-filter .text-link { margin-left:auto; }
+}
+@media (max-width:540px) {
+ .research-page .page-head { gap:12px; margin-bottom:14px; }
+ .research-page .desk-create { gap:6px; margin-left:auto; }
+ .research-page .desk-create :is(.solid,.border-btn) { padding:8px 11px; font-size:13px; min-height:38px; gap:5px; }
+ .research-page .desk-create .border-btn { display:none; }
+ .research-page .desk-head { gap:12px; padding-bottom:12px; }
+ .research-page .desk-head .tabs { display:grid; grid-template-columns:repeat(5, minmax(0,1fr)); gap:2px; }
+ .research-page .desk-head .tabs button { padding:10px 0; justify-content:center; min-width:0; }
+ .desk-head .tabs button :is(svg,span:not(.short-name)) { display:none; }
+ .desk-head .tabs .short-name { display:inline; }
+ .research-page .desk-filter { margin-top:12px; gap:8px; }
+ .research-page .desk-filter>.row { gap:10px; }
+ .research-page .desk-filter select { max-width:125px; }
+ .research-page .desk-card .desk-meta { flex-wrap:wrap; gap:6px; }
+ .research-page .desk-trash { opacity:1; }
+ .research-page .desk-card .desk-project-tag { max-width:42vw; text-overflow:ellipsis; overflow:hidden; }
+ .research-page .desk-open .desk-go { right:15px; }
+ .desk-dialog .desk-form :is(input,select,textarea) { min-width:0; max-width:100%; }
+ .desk-dialog .desk-form .row { flex-wrap:wrap; }
+ .desk-dialog .desk-form .solid { flex:none; }
+ .desk-dialog .desk-form .desk-kinds { gap:6px; }
+ .desk-dialog .desk-toolbar { gap:12px 16px; }
+ .desk-dialog .desk-toolbar .text-link { min-height:36px; }
 }

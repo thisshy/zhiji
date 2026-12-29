@@ -1,4 +1,4 @@
-"""Loopback-only endpoints. Nothing here is registered on the phone listener."""
+"""Research records on trusted devices. Only the desktop can bind folders or launch a browser."""
 from __future__ import annotations
 
 import os
@@ -48,8 +48,13 @@ def guarded():
         raise HTTPException(409, detail) from None
 
 
-def routes(worker):
+def routes(worker, *, mobile=False):
     api = APIRouter(prefix="/api/research")
+
+    def present(row):
+        if not mobile:
+            return row
+        return {k: v for k, v in row.items() if k not in {"files", "matches", "reminderId", "locked"}}
 
     @contextmanager
     def editing():
@@ -63,13 +68,13 @@ def routes(worker):
         with connect(worker.root) as db:
             db.execute("BEGIN")
             rows = ws.entries(db)
-            sources = local(db, "research_sources", {})
+            sources = {} if mobile else local(db, "research_sources", {})
             return dict(
-                entries=rows,
+                entries=[present(row) for row in rows],
                 options=ws.preferences(db, worker.cfg).model_dump(),
                 jobs=local(db, "research_runs", {}),
                 sources={r["id"]: sources[r["id"]] for r in rows if r["id"] in sources},
-                hosts=worker.cfg.get("research_hosts", {}),
+                hosts={} if mobile else worker.cfg.get("research_hosts", {}),
             )
 
     @api.post("/settings")
@@ -81,12 +86,12 @@ def routes(worker):
     @api.post("/save")
     def save(data: ws.Edit):
         with editing() as db:
-            return ws.save(db, worker.device, data)
+            return present(ws.save(db, worker.device, data))
 
     @api.post("/change")
     def change(data: ws.Change):
         with editing() as db:
-            return ws.change(db, worker.device, data) or {"ok": True}
+            return present(ws.change(db, worker.device, data) or {"ok": True})
 
     @api.post("/capture")
     def capture(data: Capture):
@@ -101,7 +106,6 @@ def routes(worker):
                 raise ValueError("本机已暂停。")
             return proposal
 
-    @api.post("/source")
     def bind(data: Bind):
         source = data.source
         if not data.remove:
@@ -136,9 +140,8 @@ def routes(worker):
         with editing() as db:
             if stop.is_set():
                 raise ValueError("已取消导入。")
-            return ws.import_paper(db, worker.device, article, data.project, manual=True)
+            return present(ws.import_paper(db, worker.device, article, data.project, manual=True))
 
-    @api.post("/visit")
     def open_original(data: OpenPaper):
         with guarded(), connect(worker.root) as db:
             row = ws.item(db, data.id)
@@ -152,6 +155,10 @@ def routes(worker):
         except (AttributeError, OSError):
             raise HTTPException(409, "未能打开浏览器，请复制链接。") from None
         return {"ok": True}
+
+    if not mobile:
+        api.post("/source")(bind)
+        api.post("/visit")(open_original)
 
     @api.post("/run")
     def run(data: JobRequest):

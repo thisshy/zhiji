@@ -31,6 +31,9 @@ defineProps<{ scene: Scene }>()
   transform-origin: right center;
 }
 .painting { background: center / cover no-repeat; }
+@media (max-width: 540px) {
+  .hero .panorama { width: max(100%, 166.5cqh); top: 63%; }
+}
 .painting[data-scene="dawn"] { background-image: url('./art/dawn.webp'); }
 .painting[data-scene="day"] { background-image: url('./art/day.webp'); }
 .painting[data-scene="dusk"] { background-image: url('./art/dusk.webp'); }

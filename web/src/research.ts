@@ -1,5 +1,5 @@
 import { reactive, computed } from 'vue'
-import { api, type Ref } from './model'
+import { AccessDenied, api, type Ref } from './model'
 
 export const names = { project: '项目', paper: '论文', task: '待办', idea: '灵感', note: '备忘', weekly: '周报' }
 export type Kind = keyof typeof names
@@ -52,6 +52,13 @@ export function message(e: unknown) {
   return e instanceof Error && e.message !== 'Failed to fetch' ? e.message : '暂时连不上本机知己，请重试。'
 }
 let sequence = 0
+export function clearDesk() {
+  ++sequence
+  show('')
+  desk.data = undefined
+  desk.job = desk.forProject = desk.loadError = ''
+  desk.tab = 'project'
+}
 export async function loadDesk() {
   const n = ++sequence
   try {
@@ -61,7 +68,9 @@ export async function loadDesk() {
     desk.loadError = ''
     if (desk.id && !record.value) show('')
   } catch (e) {
-    if (n === sequence) desk.loadError = message(e)
+    if (n !== sequence) return
+    if (e instanceof AccessDenied) clearDesk()
+    desk.loadError = message(e)
   }
 }
 export function dayKey(d: Date) {

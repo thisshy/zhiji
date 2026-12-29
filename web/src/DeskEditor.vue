@@ -4,6 +4,7 @@ import { AudioLines, Sparkles, ArrowDownToLine, Check, Mic, ChevronDown, LoaderC
 import { api } from './model'
 import { desk, record, priorities, projects, projectFields, host, message, type Entry, type Kind } from './research'
 
+defineProps<{ mobile: boolean }>()
 const emit = defineEmits<{ submit: [path: string, input: object] }>()
 const quick = desk.panel === 'quick'
 const original = record.value
@@ -108,7 +109,8 @@ onBeforeUnmount(() => {
           placeholder="明天下午三点和导师讨论论文，提前半小时提醒我"
           aria-label="随手记内容" @keydown.ctrl.enter.prevent="submit()" />
         <div class="row spread">
-          <button type="button" class="text-link" title="Windows 语音输入 · Win + H，可能使用微软在线语音识别"
+          <small v-if="mobile">可用输入法语音录入</small>
+          <button v-else type="button" class="text-link" title="Windows 语音输入 · Win + H，可能使用微软在线语音识别"
             @click="dictate"><Mic :size="17" />语音</button>
           <button type="button" class="text-link" :disabled="!input.trim() || scanning" @click="parse(true)"
             title="仅在点击时将这段文字交给 Codex 整理"><component :is="scanning ? AudioLines : Sparkles" :size="16" />
@@ -148,7 +150,7 @@ onBeforeUnmount(() => {
             <label v-if="key !== 'keywords'">{{ label }}<textarea v-model="form[key]" rows="2" maxlength="3000" /></label>
           </template>
         </template>
-        <small>你写过或改过的字段会优先保留。保存项目后可以在详情中关联取材目录。</small>
+        <small>你写过或改过的字段会优先保留。{{ mobile ? '可在电脑上关联取材目录。' : '保存项目后可以在详情中关联取材目录。' }}</small>
       </template>
       <div v-if="form.kind === 'task'" class="desk-pair">
         <label>截止时间<input type="datetime-local" v-model="form.due" name="due" /></label>
@@ -156,7 +158,7 @@ onBeforeUnmount(() => {
         <label>优先级<select name="priority" v-model="form.priority"><option v-for="(label,key) in priorities" :key="key" :value="key">{{ label }}</option></select></label>
         <label>相关人<input name="person" v-model="form.person" maxlength="80" placeholder="选填，不发送通知给对方" /></label>
       </div>
-      <small v-if="form.kind==='task' && form.remind && !desk.data?.options.reminders">本机待办提醒已关闭，请在「科研与待办」中开启。</small>
+      <small v-if="form.kind==='task' && form.remind">{{ desk.data?.options.reminders ? '提醒会在电脑上弹出。' : '待办提醒已关闭，请在「科研与待办」中开启。' }}</small>
     </template>
     <label v-if="form.kind !== 'project' && form.kind !== 'weekly' && (projects.length || form.project)">关联项目
       <select v-model="form.project" name="project">
@@ -166,7 +168,7 @@ onBeforeUnmount(() => {
       </select>
     </label>
     <div class="row spread">
-      <small>{{ quick ? '自动分类，可直接修改 · Ctrl + Enter 保存' : '' }}</small>
+      <small>{{ quick ? (mobile ? '自动分类，可直接修改' : '自动分类，可直接修改 · Ctrl + Enter 保存') : '' }}</small>
       <button class="solid" :disabled="desk.pending || scanning || (quick && !input.trim())" type="submit">
         <LoaderCircle v-if="desk.pending" :size="16" class="spin" /><ArrowDownToLine v-else-if="fetchPaper" :size="16" /><Check v-else :size="16" />
         {{ fetchPaper ? '导入论文' : original ? '保存修改' : '保存' }}

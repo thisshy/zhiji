@@ -203,6 +203,7 @@ export interface View {
   letters: Letter[]
   memories: Item[]
   mobile: boolean
+  researchAvailable?: boolean
   remoteUrl: string
   peerUrl: string
   mobileEnabled: boolean

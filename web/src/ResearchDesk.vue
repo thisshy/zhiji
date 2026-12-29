@@ -27,6 +27,7 @@ const empty = {
 }
 const captions = { project: '在研', paper: '待读', task: '待完成', note: '全部笔记', weekly: '近期' }
 const primary = { project:'新建项目', paper:'添加论文', task:'添加待办', note:'随手记', weekly:'生成周报' }
+const compact = { project:'项目', paper:'论文', task:'待办', note:'笔记', weekly:'周报' }
 const title = computed(() => {
   const current = record.value?.kind || desk.kind
   return { '': '', detail: names[current] + '详情', edit: (record.value?'编辑':'添加') + names[current],
@@ -37,7 +38,7 @@ const selectedJob = computed<Job>(() => desk.tab === 'paper' ? 'papers' : desk.t
 const info = computed(() => desk.data?.jobs[selectedJob.value])
 const activeJob = computed(() => !!props.state.running.research || !!desk.job)
 const summary = computed(() => {
-  if (props.state.paused) return '本机已暂停，可查看已有内容。'
+  if (props.state.paused) return props.state.deviceName + '已暂停，可查看已有内容。'
   if (activeJob.value) return desk.job === 'weekly' ? '正在整理周报…' : desk.job === 'papers' ? '正在筛选近期论文…' : '知己正在整理，请稍候…'
   if (info.value?.message) return moment(info.value.at) + ' · ' + info.value.message
   if (desk.tab === 'paper') return 'arXiv 与 INSPIRE · 按研究方向和项目匹配'
@@ -107,7 +108,7 @@ async function submit(path:string, input:object) {
       if (action && notices[action]) emit('notify',notices[action])
       return
     }
-    if (path==='settings') {emit('notify','本机设置已保存');return}
+    if (path==='settings') {emit('notify',props.state.deviceName+'设置已保存');return}
     if (!quick && props.active) {
       desk.tab=tabFor(result.kind)
       reset()
@@ -167,7 +168,7 @@ const weekText=computed(() => {
     <div class="desk-head">
       <div class="tabs" v-liquid>
         <button v-for="(label,key) in sections" :key="key" :class="{active:desk.tab===key}" :aria-pressed="desk.tab===key"
-          @click="go(key)"><component :is="icons[key]" :size="16" />{{ label }}</button>
+          :aria-label="label" @click="go(key)"><component :is="icons[key]" :size="16" /><span>{{ label }}</span><span class="short-name">{{ compact[key] }}</span></button>
       </div>
       <label class="search"><Search/><input v-model="query" type="search" placeholder="搜索当前列表" aria-label="搜索当前列表" /></label>
     </div>
@@ -252,8 +253,8 @@ const weekText=computed(() => {
     @return="back" @close="dismiss">
     <div class="desk-dialog">
       <DailyBrief v-if="desk.panel==='brief'" :state="state" full @go="go" />
-      <DeskEditor v-else-if="desk.panel==='edit' || desk.panel==='quick'" @submit="submit" />
-      <DeskOptions v-else-if="desk.panel==='source' || desk.panel==='settings'" :state="state" @submit="submit" />
+      <DeskEditor v-else-if="desk.panel==='edit' || desk.panel==='quick'" :mobile="state.mobile" @submit="submit" />
+      <DeskOptions v-else-if="(!state.mobile && desk.panel==='source') || desk.panel==='settings'" :state="state" @submit="submit" />
       <form v-else-if="desk.panel==='week'" class="desk-form" @submit.prevent="submit('run',{name:'weekly',previous})">
         <label>时间范围<select v-model="previous"><option :value="false">本周至今</option><option :value="true">上周</option></select></label>
         <p>{{ weekText.start }} — {{ weekText.end }}</p>
@@ -262,7 +263,7 @@ const weekText=computed(() => {
         <button class="solid push" :disabled="activeJob || desk.pending">{{ weekText.exists?'确认替换并生成':'生成周报' }}</button>
       </form>
       <template v-else-if="record">
-        <DeskDetail v-if="desk.panel==='detail'" :row="record" :paused="state.paused" @jump="emit('jump',$event)"
+        <DeskDetail v-if="desk.panel==='detail'" :row="record" :mobile="state.mobile" :paused="state.paused" @jump="emit('jump',$event)"
           @action="act(record!,$event)" @add="make($event,record?.id)" />
         <form v-else-if="desk.panel==='merge'" class="desk-form" @submit.prevent="act(record,'merge')">
           <label>把「{{ record.title }}」并入

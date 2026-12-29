@@ -13,6 +13,7 @@ function phoneInfo() {
   const id = query.get('device') === 'laptop' ? 'laptop' : 'desktop'
   return {
     id, dual: query.get('dual') === '1',
+    switched: query.has('switched'),
     independent: query.get('link') === 'app',
     supportsLink: query.has('link'),
     name: id === 'laptop' ? '笔记本' : '台式机',

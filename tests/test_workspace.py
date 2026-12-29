@@ -221,22 +221,61 @@ class Workspace(unittest.TestCase):
         self.assertEqual(status, 409)
         self.assertEqual(self.item("paper")["title"], article["title"])
 
-    def test_approved_mobile_cannot_browse_or_modify_desk_and_pause_is_readonly(self):
-        self.post("save", kind="note", title="电脑上的备忘")
-        mobile = self.enterContext(TestClient(create_app(self.w, mobile=True), headers=HEADERS,
-                                               base_url="http://100.64.0.9:18418", client=("100.64.0.8", 5432)))
+    def mobile(self):
+        return self.enterContext(TestClient(create_app(self.w, mobile=True), headers=HEADERS,
+                                            base_url="http://100.64.0.9:18418", client=("100.64.0.8", 5432)))
+
+    def test_mobile_research_uses_selected_computer_without_exposing_paths(self):
+        mobile = self.mobile()
+        self.w.cfg["research_hosts"] = {"private-host": ["/private-root"]}
+        with connect(self.root) as db:
+            project = ws.write(db, "desktop", dict(kind="project", title="电脑上的项目", files=["private-note.md"]))
+            set_local(db, "research_sources", {project["id"]: [{"path": "/private-root"}]})
+        with patch.object(self.w.phone, "permits", return_value=False):
+            self.assertEqual(mobile.get(API).status_code, 401)
+            self.assertEqual(mobile.post(API + "/save", json=dict(kind="task", title="未授权")).status_code, 401)
         with patch.object(self.w.phone, "permits", return_value=True):
             state = mobile.get("/api/state")
-            self.assertEqual(state.status_code, 200)
-            self.assertNotIn("电脑上的备忘", state.text)
-            self.assertIn(mobile.get(API).status_code, (403, 404))
-            r = mobile.post(API + "/save", json=dict(kind="task", title="禁止手机提交"))
-            self.assertIn(r.status_code, (403, 404, 405))
+            self.assertTrue(state.json()["researchAvailable"])
+            self.assertNotIn("电脑上的项目", state.text)
+            board = mobile.get(API)
+            self.assertEqual(board.json()["entries"][0]["title"], "电脑上的项目")
+            self.assertNotIn("private-", board.text)
+            for route in ("source", "visit"):
+                self.assertIn(mobile.post(API + "/" + route, json={}).status_code, (403, 404, 405))
+            task = mobile.post(API + "/save", json=dict(kind="task", title="手机待办", project=project["id"])).json()
+            self.assertEqual(self.item("task")["title"], "手机待办")
+            self.assertEqual(mobile.post(API + "/change", json=dict(id=task["id"], action="done",
+                                                                    version=task["version"])).status_code, 200)
+            self.assertEqual(self.item("task")["status"], "done")
+            edit = mobile.post(API + "/save", json=dict(id=project["id"], kind="project", title="新题目"))
+            self.assertEqual(edit.status_code, 200)
+            self.assertNotIn("private-", edit.text)
+            self.assertIn("private-note.md", self.item("project")["files"])
+            self.assertEqual(mobile.post(API + "/capture", json={"text": "周五改图"}).status_code, 200)
+            self.assertEqual(self.item("project")["title"], "新题目")
+
+    def test_weekly_export_checks_authorization_kind_and_pause(self):
+        mobile = self.mobile()
+        note = self.post("save", kind="note", title="电脑上的备忘")
+        with connect(self.root) as db:
+            week = ws.write(db, "desktop", dict(kind="weekly", start="2026-01-05", end="2026-01-11",
+                                                 title="科研周报", body="本周进展\n• 完成测试"))
+        key = "/api/export/weekly/" + week["id"].removeprefix("desk:")
+        with patch.object(self.w.phone, "permits", return_value=False):
+            self.assertEqual(mobile.get(key).status_code, 401)
         self.w.set_paused(True)
-        for route, body in (("save", dict(kind="task", title="暂停期间")),
-                            ("run", dict(name="organize")), ("capture", dict(text="临时输入"))):
-            self.assertEqual(self.c.post(API + "/" + route, json=body).status_code, 409)
-        self.assertEqual(len(self.desk()["entries"]), 1)
+        with patch.object(self.w.phone, "permits", return_value=True):
+            self.assertEqual(len(mobile.get(API).json()["entries"]), 2)
+            self.assertEqual(mobile.get("/api/export/weekly/" + note["id"][5:]).status_code, 404)
+            result = mobile.get(key)
+            self.assertTrue(result.headers["content-type"].startswith("text/markdown"))
+            self.assertIn("## 本周进展\n- 完成测试", result.text)
+            for client in (mobile, self.c):
+                for route, body in (("save", dict(kind="task", title="暂停期间")),
+                                    ("run", dict(name="organize")), ("capture", dict(text="临时输入"))):
+                    self.assertEqual(client.post(API + "/" + route, json=body).status_code, 409)
+        self.assertEqual(len(self.desk()["entries"]), 2)
         self.w.queue.assert_not_called()
 
     def test_weekly_fallback_and_no_duplicate_or_silent_revival(self):

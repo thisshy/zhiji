@@ -1,5 +1,5 @@
 // Only static assets belong in this cache. Local voices and history never do.
-const v = 'zhiji-shell-20'
+const v = 'zhiji-shell-21'
 self.addEventListener('install', (e) =>
   e.waitUntil(
     caches

@@ -191,7 +191,9 @@ func (l *link) process(c command) []byte {
 	}
 	if resp.StatusCode == 200 {
 		mime := "application/json"
-		if strings.HasPrefix(c.Path, "/api/export/") {
+		if strings.HasPrefix(c.Path, "/api/export/weekly/") {
+			mime = "text/markdown"
+		} else if strings.HasPrefix(c.Path, "/api/export/") {
 			mime = "text/html"
 		}
 		if !strings.HasPrefix(resp.Header.Get("Content-Type"), mime) {

@@ -19,8 +19,7 @@ function finish() {
   emit('finish')
 }
 
-// Both views use the same, right-aligned 9:4 painting. Move that image as a
-// whole and clip its edges, so the mountains don't stretch into the card.
+// Match the two crops of the 9:4 painting, including the offset portrait crop.
 async function fold() {
   if (!props.ready || !screen.value || folding) return
   folding = true
@@ -35,10 +34,12 @@ async function fold() {
     if (!screen.value || !target.isConnected || !from.offsetWidth) return finish()
     const box = screen.value.getBoundingClientRect()
     const end = target.getBoundingClientRect()
-    const dx = end.right - box.right
-    const dy = end.top + end.height / 2 - (box.top + box.height / 2)
-    const scale = to.offsetWidth / from.offsetWidth
-    const crop = [end.top - box.top, -dx, box.bottom - end.bottom, end.left - box.left]
+    const source = from.getBoundingClientRect()
+    const dest = to.getBoundingClientRect()
+    const dx = dest.right - source.right
+    const dy = dest.top + dest.height / 2 - (source.top + source.height / 2)
+    const scale = dest.width / source.width
+    const crop = [end.top - box.top, box.right - end.right, box.bottom - end.bottom, end.left - box.left]
     const timing = { duration: 530, fill: 'forwards' } as const
     // Finish both movements together before revealing the identical image underneath.
     const easing = 'cubic-bezier(.29,.74,.24,1)'
@@ -59,7 +60,8 @@ onMounted(() => {
   const root = screen.value!
   const canvas = root.querySelector<HTMLElement>('.panorama')!
   const [x, y] = { dawn: [.758,.264], day: [.704,.24], dusk: [.75,.402], night: [.712,.208] }[props.scene]
-  root.style.setProperty('--travel-x', (root.clientWidth / 2 - (1 - x) * canvas.offsetWidth) + 'px')
+  const bounds = canvas.getBoundingClientRect()
+  root.style.setProperty('--travel-x', (bounds.left + x * bounds.width - root.clientWidth / 2) + 'px')
   root.style.setProperty('--travel-y', ((y - .5) * canvas.offsetHeight) + 'px')
   root.style.setProperty('--sun-scale', String(props.scene === 'dawn' ? Math.min(6, canvas.offsetWidth * .026 / 12) : .42))
   for (const name of ['pointerdown', 'keydown', 'wheel', 'resize', 'scroll', 'pagehide']) {
@@ -98,6 +100,9 @@ onBeforeUnmount(() => {
   background: var(--page); pointer-events: none; contain: strict;
 }
 .opening .time-landscape { animation: take-shape .68s ease both; }
+@media (max-aspect-ratio: 4/5) {
+  .opening :deep(.panorama) { right: calc(50% - 47cqh); }
+}
 /* Let the rising point reach the painted sun before that part of the sky appears. */
 .opening:is([data-period="dawn"], [data-period="dusk"]) .time-landscape {
   animation: take-shape .34s ease .37s both;
